@@ -25,3 +25,17 @@
 
 ### Fixed
 - Keine (erste Version)
+
+## 1.1.0 - 2026-11-29
+
+### Added
+- Statisches Frontend (`frontend/`) mit eingebettetem Terminal der Web-Konsole
+- Das Release enthält zusätzlich das Frontend-Archiv `tictactest-frontend-1.1.0.zip`
+- Dokumentation der Web-Konsole (`docs/webkonsole.md`)
+- OpenTofu-Konfiguration (`infra/`) für eine EC2-Instanz
+
+### Changed
+- Keine
+
+### Fixed
+- Keine
