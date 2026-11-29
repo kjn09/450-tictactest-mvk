@@ -1,11 +1,16 @@
 output "public_ip" {
-  value = aws_instance.tictactest.public_ip
-}
-
-output "public_dns" {
-  value = aws_instance.tictactest.public_dns
+  description = "Feste oeffentliche Adresse (Elastic IP)"
+  value       = aws_eip.tictactest.public_ip
 }
 
 output "ssh_command" {
-  value = "ssh -i ~/.ssh/tictactest-aws ec2-user@${aws_instance.tictactest.public_dns}"
+  value = "ssh -i ~/.ssh/tictactest-aws ec2-user@${aws_eip.tictactest.public_ip}"
+}
+
+output "console_url" {
+  value = "http://${aws_eip.tictactest.public_ip}:8080/"
+}
+
+output "version_url" {
+  value = "http://${aws_eip.tictactest.public_ip}:8080/version.txt"
 }
