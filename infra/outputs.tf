@@ -14,3 +14,7 @@ output "console_url" {
 output "version_url" {
   value = "http://${aws_eip.tictactest.public_ip}:8080/version.txt"
 }
+
+output "frontend_url" {
+  value = "http://${aws_eip.tictactest.public_ip}/"
+}

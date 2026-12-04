@@ -3,7 +3,7 @@
 set -euxo pipefail
 
 # --- Laufzeitumgebung ---
-dnf install -y java-25-amazon-corretto-headless nginx
+dnf install -y java-25-amazon-corretto-headless nginx unzip
 
 # --- ttyd: feste Version, Pruefsumme ---
 cd /tmp
@@ -13,24 +13,51 @@ install -m 0755 ttyd.x86_64 /usr/local/bin/ttyd
 
 # --- Dienstbenutzer und Ordner ---
 id tictactest || useradd --system --home-dir /opt/tictactest --shell /sbin/nologin tictactest
-mkdir -p /opt/tictactest /var/www/tictactest
+mkdir -p /opt/tictactest /var/www/tictactest /var/www/frontend
 chown tictactest:tictactest /opt/tictactest
 
-# --- Deploy-Skript: holt ein Release-Jar und startet den Dienst neu ---
+# --- Konfiguration des Frontends (gehoert der Infrastruktur, nicht dem Release) ---
+cat > /var/www/frontend/config.js <<'CFG'
+window.TICTACTEST_CONFIG = {
+  consoleUrl: window.location.protocol + "//" + window.location.hostname + ":8080/",
+  versionUrl: window.location.protocol + "//" + window.location.hostname + ":8080/version.txt"
+};
+CFG
+
+# --- Deploy-Skript: holt Release-Artefakte, Backend und Frontend getrennt ---
 cat > /usr/local/bin/tictactest-deploy <<'DEPLOY'
 #!/bin/bash
 set -euo pipefail
-VERSION="$1"
-JAR="/opt/tictactest/tictactest-$VERSION.jar"
-URL="https://github.com/${github_repo}/releases/download/v$VERSION/tictactest-$VERSION.jar"
+COMPONENT="$1"
+VERSION="$2"
+BASE="https://github.com/${github_repo}/releases/download/v$VERSION"
 
-curl -fL -o "$JAR.tmp" "$URL"
-mv "$JAR.tmp" "$JAR"
-chown tictactest:tictactest "$JAR"
-ln -sfn "$JAR" /opt/tictactest/current.jar
-echo "$VERSION" > /opt/tictactest/version
-echo "$VERSION" > /var/www/tictactest/version.txt
-systemctl restart tictactest
+case "$COMPONENT" in
+  backend)
+    JAR="/opt/tictactest/tictactest-$VERSION.jar"
+    curl -fL -o "$JAR.tmp" "$BASE/tictactest-$VERSION.jar"
+    mv "$JAR.tmp" "$JAR"
+    chown tictactest:tictactest "$JAR"
+    ln -sfn "$JAR" /opt/tictactest/current.jar
+    echo "$VERSION" > /opt/tictactest/version
+    echo "$VERSION" > /var/www/tictactest/version.txt
+    systemctl restart tictactest
+    ;;
+  frontend)
+    TMP="$(mktemp -d)"
+    curl -fL -o "$TMP/frontend.zip" "$BASE/tictactest-frontend-$VERSION.zip"
+    mkdir "$TMP/new"
+    unzip -q "$TMP/frontend.zip" -d "$TMP/new"
+    rm -f "$TMP/new/config.js"
+    find /var/www/frontend -mindepth 1 -not -name config.js -delete
+    cp -a "$TMP/new/." /var/www/frontend/
+    rm -rf "$TMP"
+    ;;
+  *)
+    echo "usage: tictactest-deploy backend|frontend VERSION" >&2
+    exit 1
+    ;;
+esac
 DEPLOY
 chmod 0755 /usr/local/bin/tictactest-deploy
 
@@ -54,8 +81,20 @@ PrivateTmp=true
 WantedBy=multi-user.target
 UNIT
 
-# --- nginx: liefert version.txt aus und leitet alles andere an ttyd weiter ---
+# --- nginx: Frontend auf Port 80, Web-Konsole und version.txt auf Port 8080 ---
 cat > /etc/nginx/conf.d/tictactest.conf <<'NGINX'
+server {
+    listen 80 default_server;
+    server_name _;
+    root /var/www/frontend;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+        add_header Cache-Control "no-cache" always;
+    }
+}
+
 server {
     listen 8080;
 
