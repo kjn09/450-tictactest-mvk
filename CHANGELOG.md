@@ -39,3 +39,14 @@
 
 ### Fixed
 - Keine
+
+## 1.2.0 - 2026-12-04
+
+### Added
+- Keine
+
+### Changed
+- Frontend: Überschrift in Grün
+
+### Fixed
+- Keine

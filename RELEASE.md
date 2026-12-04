@@ -2,7 +2,7 @@
 
 Dieses Dokument beschreibt, wie aus einem bestimmten Stand des Repositories eine veröffentlichte Version von TicTacTest entsteht. Es ist so geschrieben, dass eine andere Person den Release durchführen kann, ohne den Autor fragen zu müssen.
 
-Kurzfassung: Ein Release entsteht bewusst. Wer einen Git-Tag der Form `vMAJOR.MINOR.PATCH` auf einen Commit von `main` pusht, startet den GitHub-Actions-Workflow `release.yml`. Dieser testet das Projekt, baut das ausführbare JAR und veröffentlicht es als GitHub Release.
+Kurzfassung: Ein Release entsteht bewusst. Wer einen Git-Tag der Form `vMAJOR.MINOR.PATCH` auf einen Commit von `main` pusht, startet den GitHub-Actions-Workflow `release.yml`. Dieser testet das Projekt, baut das ausführbare JAR und das Frontend-Archiv und veröffentlicht beides als GitHub Release.
 
 ## Überblick
 
@@ -23,11 +23,11 @@ Tag zu GitHub pushen
  ↓
 GitHub Actions startet (release.yml)
  ↓
-Tests → Build → JAR erstellen
+Tests → Build → JAR und Frontend-Zip erstellen
  ↓
-GitHub Release erstellen und JAR anhängen
+GitHub Release erstellen, JAR und Frontend-Zip anhängen
  ↓
-JAR herunterladen und testen
+Artefakte herunterladen und testen
 ```
 
 ## Fragen und Antworten
@@ -97,9 +97,13 @@ java -jar tictactest-1.0.1.jar
 
 Lokal lässt sich das JAR gleich bauen (unter Windows PowerShell muss der Parameter in Anführungszeichen stehen).
 
-### Wo kann das JAR heruntergeladen werden?
+### Wie entsteht das Frontend-Archiv?
 
-Auf GitHub im Repository unter **Releases**, beim gewünschten Release im Abschnitt **Assets**. Das Repository ist privat, für den Download ist ein GitHub-Login mit Zugriff nötig.
+Der Workflow hat dafür den Schritt `Package frontend`. Er schreibt die Version aus dem Tag in `frontend/frontend-version.txt` und packt den Inhalt des Ordners `frontend/` in `tictactest-frontend-X.Y.Z.zip`. Die Datei `config.js` ist nicht im Archiv, weil sie der Infrastruktur gehört (siehe `docs/webkonsole.md`).
+
+### Wo können die Artefakte heruntergeladen werden?
+
+Auf GitHub im Repository unter **Releases**, beim gewünschten Release im Abschnitt **Assets**. Dort liegen `tictactest-X.Y.Z.jar` und `tictactest-frontend-X.Y.Z.zip`. Das Repository ist öffentlich, der Download funktioniert ohne Login (das Deployment auf dem Server lädt die Dateien ohne Token herunter).
 
 ### Was enthält das Changelog?
 
@@ -151,7 +155,7 @@ Vor dem Tag müssen diese Bedingungen erfüllt sein:
    git push origin vX.Y.Z
    ```
 5. Auf GitHub unter **Actions** den Lauf `Release` abwarten.
-6. Auf GitHub unter **Releases** prüfen, dass Tag, Commit, Änderungen und `tictactest-X.Y.Z.jar` vorhanden sind.
+6. Auf GitHub unter **Releases** prüfen, dass Tag, Commit, Änderungen, `tictactest-X.Y.Z.jar` und `tictactest-frontend-X.Y.Z.zip` vorhanden sind.
 7. Das Release testen (siehe unten).
 
 ## Release testen
@@ -165,6 +169,9 @@ Ein Release gilt erst als erfolgreich, wenn das veröffentlichte Artefakt getest
    java -jar tictactest-X.Y.Z.jar
    ```
 4. Eine Partie spielen, zum Beispiel die Eingaben `4`, `2`, `6`. Am Ende erscheint `...and the winner is: CROSS`.
+5. Das Frontend-Archiv herunterladen und entpacken, den Ordner mit einem statischen Server ausliefern (zum Beispiel `python3 -m http.server`) und prüfen, dass der Footer die Version des Releases zeigt.
+
+Wie ein Release auf den Server kommt, steht in `docs/deployment.md`.
 
 ## Beteiligte Dateien
 
@@ -172,5 +179,6 @@ Ein Release gilt erst als erfolgreich, wenn das veröffentlichte Artefakt getest
 |---|---|
 | `build.gradle` | Baut das ausführbare JAR, Version kommt aus dem Projektparameter |
 | `CHANGELOG.md` | Änderungen pro Version |
-| `.github/workflows/release.yml` | Release-Workflow, startet nur bei Tags `v*` |
+| `.github/workflows/release.yml` | Release-Workflow, startet nur bei Tags `v*`, erstellt JAR und Frontend-Zip |
+| `frontend/` | Statisches Frontend (HTML, CSS, JavaScript), wird als Zip ins Release gepackt |
 | `.github/workflows/test.yml` | Tests, Coverage und Mutation Tests bei jedem Push |
