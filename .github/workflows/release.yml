@@ -56,7 +56,6 @@ jobs:
             awk -v v="$VERSION" 'index($0, "## " v " ") == 1 {f=1; next} /^## / {f=0} f' CHANGELOG.md
             echo
             echo "Artefakt: tictactest-$VERSION.jar"
-            echo "Artefakt: tictactest-$VERSION.jar"
             echo "Artefakt: tictactest-frontend-$VERSION.zip"
           } > release-notes.md
 
@@ -64,3 +63,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" "build/libs/tictactest-$VERSION.jar" "tictactest-frontend-$VERSION.zip" --title "TicTacTest $GITHUB_REF_NAME" --notes-file release-notes.md
+
+  # Ein Release, der mit dem GITHUB_TOKEN erstellt wird, startet keine anderen Workflows.
+  # Deshalb wird das Deployment hier direkt aufgerufen.
+  deploy:
+    needs: release
+    uses: ./.github/workflows/deploy.yml
+    with:
+      version: ${{ github.ref_name }}
+    secrets: inherit
