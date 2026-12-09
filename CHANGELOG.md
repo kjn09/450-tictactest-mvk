@@ -50,3 +50,14 @@
 
 ### Fixed
 - Keine
+
+## 1.3.0 - 2026-12-09
+
+### Added
+- Keine
+
+### Changed
+- Frontend: Überschrift in Blau
+
+### Fixed
+- Keine
