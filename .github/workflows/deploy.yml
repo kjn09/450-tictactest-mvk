@@ -1,0 +1,136 @@
+name: Deploy
+
+# Wird vom Release-Workflow aufgerufen (workflow_call) oder von Hand gestartet (workflow_dispatch).
+# Deployt werden die Artefakte des GitHub-Releases, es wird nichts neu gebaut.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      mode:
+        required: false
+        type: string
+        default: detect
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (z. B. 1.2.0). Backend und Frontend dieser Version werden deployt.'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.detect.outputs.version }}
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect changes since previous release tag
+        id: detect
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          VERSION="${INPUT_VERSION#v}"
+          TAG="v$VERSION"
+          if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Tag $TAG existiert nicht"
+            exit 1
+          fi
+          BACKEND=true
+          FRONTEND=true
+          if [ "$MODE" = "detect" ]; then
+            PREV=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
+            if [ -z "$PREV" ]; then
+              echo "Kein vorheriger Release-Tag: erster Release, Backend und Frontend werden deployt."
+            else
+              echo "Vergleiche $PREV..$TAG"
+              FILES=$(git diff --name-only "$PREV" "$TAG")
+              echo "Geaenderte Dateien:"
+              echo "$FILES"
+              BACKEND=false
+              FRONTEND=false
+              if echo "$FILES" | grep -qE '^(src/|build\.gradle$|settings\.gradle$|gradle\.properties$|gradlew|gradle/)'; then BACKEND=true; fi
+              if echo "$FILES" | grep -qE '^frontend/'; then FRONTEND=true; fi
+            fi
+          else
+            echo "Manuelles Deployment: Backend und Frontend werden deployt."
+          fi
+          echo "Backend deployen: $BACKEND"
+          echo "Frontend deployen: $FRONTEND"
+          {
+            echo "version=$VERSION"
+            echo "backend=$BACKEND"
+            echo "frontend=$FRONTEND"
+          } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: deploy-tictactest
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.changes.outputs.version }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
+      INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+      VERSION_URL: ${{ vars.VERSION_URL }}
+      FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Check AWS credentials
+        run: |
+          if ! aws ssm describe-instance-information --query "InstanceInformationList[].PingStatus" --output text > /dev/null; then
+            echo "::error::AWS-Zugangsdaten ungueltig oder abgelaufen. Lab starten, neue Credentials in die GitHub Secrets eintragen und den Workflow 'Deploy' mit dieser Version erneut starten."
+            exit 1
+          fi
+
+      - name: Deploy backend
+        if: needs.changes.outputs.backend == 'true'
+        run: bash .github/scripts/ssm-run.sh "/usr/local/bin/tictactest-deploy backend $VERSION"
+
+      - name: Verify backend version
+        if: needs.changes.outputs.backend == 'true'
+        run: |
+          for i in $(seq 1 24); do
+            GOT=$(curl -fsS --max-time 5 "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
+            echo "Versuch $i: Backend meldet '$GOT', erwartet '$VERSION'"
+            if [ "$GOT" = "$VERSION" ]; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Backend meldet nach 2 Minuten nicht die Version $VERSION"
+          exit 1
+
+      - name: Deploy frontend
+        if: needs.changes.outputs.frontend == 'true'
+        run: bash .github/scripts/ssm-run.sh "/usr/local/bin/tictactest-deploy frontend $VERSION"
+
+      - name: Verify frontend version
+        if: needs.changes.outputs.frontend == 'true'
+        run: |
+          for i in $(seq 1 12); do
+            GOT=$(curl -fsS --max-time 5 "$FRONTEND_URL/frontend-version.txt?t=$(date +%s)" 2>/dev/null | tr -d '[:space:]' || true)
+            echo "Versuch $i: Frontend meldet '$GOT', erwartet '$VERSION'"
+            if [ "$GOT" = "$VERSION" ]; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Frontend meldet nicht die Version $VERSION"
+          exit 1
