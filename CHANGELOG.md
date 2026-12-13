@@ -95,3 +95,14 @@
 
 ### Fixed
 - Keine
+
+## 1.6.1 - 2026-12-13
+
+### Added
+- Keine
+
+### Changed
+- Keine
+
+### Fixed
+- `Main-Class` im Jar zeigt wieder auf `TicTacToeMain`. Version 1.6.0 liess sich nicht starten (absichtlicher Testfall) und wurde nicht produktiv eingesetzt, die Pipeline hat sie beim Smoke-Test abgelehnt.
