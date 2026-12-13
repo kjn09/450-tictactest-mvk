@@ -119,6 +119,12 @@ jobs:
           echo "::error::Backend meldet nach 2 Minuten nicht die Version $VERSION"
           exit 1
 
+      - name: Smoke test jar on instance
+        if: needs.changes.outputs.backend == 'true'
+        run: |
+          SCRIPT=$(base64 -w0 scripts/smoke-jar.sh)
+          bash .github/scripts/ssm-run.sh "echo $SCRIPT | base64 -d | bash"
+
       - name: Deploy frontend
         if: needs.changes.outputs.frontend == 'true'
         run: bash .github/scripts/ssm-run.sh "/usr/local/bin/tictactest-deploy frontend $VERSION"

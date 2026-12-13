@@ -251,7 +251,7 @@ git tag vX.Y.Z  ──►  Workflow "Release"                      (Tests, e2eTe
 - **Keine parallelen Deployments:** `concurrency: group: deploy-tictactest, cancel-in-progress: false`. Ein zweites Deployment wartet, bis das erste fertig ist, und wird nicht abgebrochen.
 - **Spielerinnen und Spieler beim Neustart:** Jeder Besucher hat eine eigene JVM, die ttyd beim Verbindungsaufbau startet. Der Neustart des Dienstes beendet ttyd samt den laufenden Spielen, die Partie bricht ab. Verhindern liesse sich das mit einem geordneten Auslaufen (neue Verbindungen auf die neue Version, laufende Partien dürfen enden, erst dann alte Prozesse beenden) oder mit zwei Instanzen hinter einem Load Balancer (Blue/Green). Hier ist es nur beschrieben, nicht umgesetzt.
 - **Version nach einem Neustart:** Das Skript setzt den Symlink `/opt/tictactest/current.jar` und der systemd-Dienst startet immer `current.jar`. Nach dem Neustart der Instanz im Learner Lab läuft deshalb dieselbe Version (siehe Experiment 1).
-- **Grenze der Prüfung:** `version.txt` wird vor dem Neustart geschrieben, und ttyd startet das Jar erst bei der ersten Verbindung. Ein Jar, das sich nicht starten lässt, würde daher nicht erkannt. Als Gegenmassnahme könnte man das Jar nach dem Deployment kurz mit `java -jar ... --version` testen oder einen Smoke-Test über die Web-Konsole ausführen.
+- **Kaputtes Jar erkennen:** `version.txt` wird vor dem Neustart geschrieben, und ttyd startet das Jar erst bei der ersten Verbindung. Die Versionsprüfung allein würde ein Jar, das sich nicht starten lässt, nicht erkennen. Deshalb läuft nach dem Backend-Deployment der Schritt `Smoke test jar on instance` (Skript `scripts/smoke-jar.sh`, per SSM auf der Instanz). Er startet `java -jar /opt/tictactest/current.jar` mit leerer Eingabe (Zeitlimit 20 s) und lässt den Workflow fehlschlagen, wenn Java das Jar oder die Hauptklasse nicht laden kann (`Invalid or corrupt jarfile`, `Could not find or load main class`, `no main manifest attribute`, `UnsupportedClassVersionError`, `NoClassDefFoundError`). Der Test ist bewusst klein: Er prüft, dass das Programm startet, nicht dass es fehlerfrei spielt (das leisten die Tests im Release). Das defekte Release bleibt auf der Instanz, bis man mit `Deploy` die letzte funktionierende Version einspielt (Rollback). Das ist bewusst kein automatischer Rollback: Ein automatisches Zurückrollen würde einen Fehler verdecken.
 
 ## Frontend deployen
 
@@ -263,7 +263,7 @@ git tag vX.Y.Z  ──►  Workflow "Release"                      (Tests, e2eTe
 
 Der Workflow `Deploy` lässt sich im Actions-Tab mit "Run workflow" und einer Version (z. B. `1.2.0`) starten. Es werden Backend und Frontend dieser Version deployt, ohne Änderungserkennung. Das funktioniert für jede veröffentlichte Version, weil die Artefakte im Release liegen und nicht neu gebaut werden.
 
-- **Kaputtes Release:** Die Pipeline erkennt es, wenn die Version nicht gemeldet wird (siehe Grenze der Prüfung oben). Danach deployt man die letzte funktionierende Version. Dauer: etwa eine Minute für den Workflow.
+- **Kaputtes Release:** Die Pipeline erkennt es über den Smoke-Test (oben) oder weil die Version nicht gemeldet wird. Danach deployt man die letzte funktionierende Version. Dauer: etwa eine Minute für den Workflow.
 - **Nach `tofu destroy` und `tofu apply`:** Die Instanz ist neu und leer. Die Variablen `INSTANCE_ID` (neue Instanz) und, falls die Elastic IP wechselt, `VERSION_URL` und `FRONTEND_URL` müssen angepasst werden. Dann startet man `Deploy` von Hand mit der aktuellen Version. Die Secrets müssen gültig sein.
 
 ## Nachweise (Teil 6)
@@ -277,7 +277,7 @@ Die Workflow-Läufe stehen im Actions-Tab des Repositories. Zu jedem Fall gehör
 | Beides | _v1.5.0_ | beide neu | _Link eintragen_ |
 | Push auf `main` ohne Tag | – | kein Lauf von `Release` oder `Deploy` | _Screenshot Actions-Tab_ |
 | Rollback | `Deploy` mit `1.2.0` | Frontend zeigt 1.2.0 | _Link eintragen_ |
-| Kaputtes Release | _v1.6.0_ | Workflow schlägt fehl | _Link eintragen_ |
+| Kaputtes Release | _v1.6.0_ (`Main-Class` im Jar zeigt auf eine fehlende Klasse) | Schritt `Smoke test jar on instance` schlägt fehl | _Link eintragen_ |
 | Abgelaufene Credentials | – | `Check AWS credentials` schlägt fehl | _Link eintragen_ |
 
 ## Reflexion und Promotion-Strategie
