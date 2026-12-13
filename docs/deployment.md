@@ -187,16 +187,28 @@ Vorher: Instanz `i-0e2da770e57689212`, IP `100.48.127.139`, Version 1.2.0.
 | Typ | Name | Inhalt |
 |---|---|---|
 | Secret | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Zugangsdaten aus dem Lab |
-| Variable | `AWS_REGION` | `us-east-1` |
-| Variable | `INSTANCE_ID` | ID der Instanz (ändert sich nach `tofu destroy`/`apply`) |
-| Variable | `VERSION_URL` | `http://<ip>:8080/version.txt` |
-| Variable | `FRONTEND_URL` | `http://<ip>` |
+| Variable (Repository) | `AWS_REGION` | `us-east-1` (gleich für beide Umgebungen) |
+| Variable (Environment) | `INSTANCE_ID` | ID der Instanz, pro Umgebung verschieden (ändert sich nach `tofu destroy`/`apply`) |
+| Variable (Environment) | `VERSION_URL` | `http://<ip>:8080/version.txt` der Umgebung |
+| Variable (Environment) | `FRONTEND_URL` | `http://<ip>` der Umgebung |
+
+**Seit Auftrag 324-2: GitHub Environments `staging` und `prod`.** Werte, die sich pro Umgebung unterscheiden, liegen im Environment, mit denselben Namen in beiden: `INSTANCE_ID`, `VERSION_URL`, `FRONTEND_URL`. Der Deploy-Job gibt `environment: staging` an und sieht nur die Werte von staging. Gibt es dieselbe Variable im Repository und im Environment, gilt der Wert des Environments. Die Aufteilung:
+
+| Wert | Wo | Warum |
+|---|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Repository-Secrets | geheim. Beide Umgebungen liegen im selben Lab-Konto, die Zugangsdaten sind für beide gleich. Eine Trennung wäre nur mit getrennten Konten möglich. |
+| `AWS_REGION` | Repository-Variable | gleich für beide, nicht geheim |
+| `INSTANCE_ID`, `VERSION_URL`, `FRONTEND_URL` | Environment-Variablen | nicht geheim, pro Umgebung verschieden |
+| SSH-Schlüssel | gar nicht in GitHub | das Deployment läuft über SSM, nicht über SSH. Der private Schlüssel liegt nur in `~/.ssh` und nie im Repository. |
+| OpenTofu-State und `terraform.tfvars` | gar nicht in GitHub | lokale Dateien, sie können sensible Werte enthalten und stehen in `.gitignore`. |
+
+Die Repository-Variablen `INSTANCE_ID`, `VERSION_URL` und `FRONTEND_URL` aus der Zeit vor den Environments sind gelöscht, damit ein Job ohne `environment:` nicht still auf eine Umgebung zeigt.
 
 Der Unterschied: Ein Secret wird nach dem Speichern nicht mehr angezeigt und in den Logs durch `***` ersetzt. Eine Variable ist lesbar und gehört zu Werten, die nicht geheim sind und sich ändern können (IDs, URLs, Region).
 
 **Abgelaufene Credentials.** Die Zugangsdaten gelten nur für eine Lab-Session. Ablauf:
 1. Lab starten, Lab-Seite neu laden (sonst zeigt sie noch die alten Werte), neue Zugangsdaten kopieren.
-2. Die drei Secrets in GitHub ersetzen. Bei neuer Instanz zusätzlich `INSTANCE_ID`, bei neuer IP `VERSION_URL` und `FRONTEND_URL`.
+2. Die drei Secrets in GitHub ersetzen. Bei neuer Instanz zusätzlich `INSTANCE_ID`, bei neuer IP `VERSION_URL` und `FRONTEND_URL`, jeweils im Environment der betroffenen Umgebung.
 3. Den Workflow `Deploy` von Hand mit der gewünschten Version starten (`workflow_dispatch`).
 
 Löst man ein Release mit abgelaufenen Zugangsdaten aus, schlägt der Schritt `Check AWS credentials` fehl, bevor irgendetwas deployt wird. Die Fehlermeldung nennt die Ursache und das Vorgehen. Man erkennt das im Actions-Tab am roten `deploy`-Job. Das Release selbst ist trotzdem vorhanden, nur das Deployment fehlt. Nach den neuen Secrets wird mit `workflow_dispatch` nachdeployt.
