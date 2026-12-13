@@ -15,6 +15,7 @@ public class TicTacToeMain {
 
 	@SuppressWarnings("java:S1172")
 	public static void main(String[] args) {
+		// Der Computer spielt immer der GreedyPlayer (Vorgabe fuer die Web-App).
 		play(new HumanPlayer(), new GreedyPlayer());
 	}
 
