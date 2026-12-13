@@ -61,3 +61,14 @@
 
 ### Fixed
 - Keine
+
+## 1.4.0 - 2026-12-13
+
+### Added
+- Keine
+
+### Changed
+- Backend: Kommentar in `main()` (Nachweis fuer ein Release, das nur das Backend aendert)
+
+### Fixed
+- Keine
