@@ -80,6 +80,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
+    environment:
+      name: staging
+      url: ${{ vars.FRONTEND_URL }}
     concurrency:
       group: deploy-tictactest
       cancel-in-progress: false

@@ -76,7 +76,7 @@ Restart=on-failure
 RestartSec=2
 NoNewPrivileges=true
 PrivateTmp=true
-Environment=TICTACTEST_ENV=prod
+Environment=TICTACTEST_ENV=${environment}
 
 [Install]
 WantedBy=multi-user.target
