@@ -1,3 +1,8 @@
+output "instance_id" {
+  description = "ID der EC2-Instanz (wird von der Pipeline fuer SSM gebraucht)"
+  value       = aws_instance.tictactest.id
+}
+
 output "public_ip" {
   description = "Feste oeffentliche Adresse (Elastic IP)"
   value       = aws_eip.tictactest.public_ip

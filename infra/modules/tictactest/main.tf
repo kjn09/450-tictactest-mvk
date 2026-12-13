@@ -1,15 +1,14 @@
+# Modul: eine komplette TicTacTest-Umgebung (Schluesselpaar, Security Group, Instanz, Elastic IP).
+# Das Modul kennt keine Umgebungsnamen. Was sich pro Umgebung unterscheidet, kommt ueber Variablen.
+# Provider und Backend werden im Root-Modul der Umgebung (infra/envs/<name>) festgelegt.
+
 terraform {
-  required_version = ">= 1.6.0"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 5.0"
     }
   }
-}
-
-provider "aws" {
-  region = var.region
 }
 
 data "aws_ami" "amazon_linux" {
@@ -22,13 +21,17 @@ data "aws_ami" "amazon_linux" {
   }
 }
 
+data "aws_iam_instance_profile" "lab" {
+  name = "LabInstanceProfile"
+}
+
 resource "aws_key_pair" "tictactest" {
-  key_name   = "tictactest-key"
+  key_name   = var.key_name
   public_key = file(pathexpand(var.public_key_path))
 }
 
 resource "aws_security_group" "ssh" {
-  name        = "tictactest-ssh"
+  name        = var.security_group_name
   description = "Allow SSH"
 
   ingress {
@@ -68,10 +71,10 @@ resource "aws_instance" "tictactest" {
   instance_type          = var.instance_type
   key_name               = aws_key_pair.tictactest.key_name
   vpc_security_group_ids = [aws_security_group.ssh.id]
-   iam_instance_profile = data.aws_iam_instance_profile.lab.name
+  iam_instance_profile   = data.aws_iam_instance_profile.lab.name
 
   tags = {
-    Name = "tictactest-dev"
+    Name = var.instance_name
   }
 
   lifecycle {
@@ -82,13 +85,10 @@ resource "aws_instance" "tictactest" {
     ttyd_version = var.ttyd_version
     ttyd_sha256  = var.ttyd_sha256
     github_repo  = var.github_repo
+    environment  = var.environment
   }), "\r\n", "\n")
 
   user_data_replace_on_change = true
-}
-
-data "aws_iam_instance_profile" "lab" {
-  name = "LabInstanceProfile"
 }
 
 resource "aws_eip" "tictactest" {
@@ -96,6 +96,6 @@ resource "aws_eip" "tictactest" {
   instance = aws_instance.tictactest.id
 
   tags = {
-    Name = "tictactest"
+    Name = var.eip_name
   }
 }

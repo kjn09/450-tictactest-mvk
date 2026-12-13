@@ -1,0 +1,2 @@
+# Nach terraform.tfvars kopieren (wird nicht eingecheckt) und die eigene IP eintragen.
+ssh_allowed_cidr = "203.0.113.7/32"

@@ -1,0 +1,29 @@
+name: Show environment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Umgebung'
+        required: true
+        type: choice
+        options:
+          - staging
+          - prod
+
+permissions:
+  contents: read
+
+jobs:
+  show:
+    runs-on: ubuntu-24.04
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.FRONTEND_URL }}
+    steps:
+      - name: Variablen der Umgebung
+        run: |
+          echo "Umgebung:     ${{ inputs.environment }}"
+          echo "INSTANCE_ID:  ${{ vars.INSTANCE_ID }}"
+          echo "VERSION_URL:  ${{ vars.VERSION_URL }}"
+          echo "FRONTEND_URL: ${{ vars.FRONTEND_URL }}"
