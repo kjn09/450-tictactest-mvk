@@ -84,3 +84,14 @@
 
 ### Fixed
 - Keine
+
+## 1.6.0 - 2026-12-13
+
+### Added
+- Keine
+
+### Changed
+- Testfall fuer ein kaputtes Release: `Main-Class` im Jar zeigt absichtlich auf eine Klasse, die es nicht gibt. Diese Version laesst sich nicht starten und wird nicht produktiv eingesetzt.
+
+### Fixed
+- Keine
