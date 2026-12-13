@@ -72,3 +72,15 @@
 
 ### Fixed
 - Keine
+
+## 1.5.0 - 2026-12-13
+
+### Added
+- Keine
+
+### Changed
+- Frontend: Ueberschrift in Orange
+- Backend: Kommentar in `main()` (Nachweis fuer ein Release, das Backend und Frontend aendert)
+
+### Fixed
+- Keine
