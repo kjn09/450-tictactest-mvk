@@ -1,6 +1,6 @@
 # Deployment von TicTacTest
 
-Stand: Auftrag 2 (manuelles Deployment). Secrets-Konzept, Pipeline, Ablaufdiagramme und Promotion-Strategie folgen in Auftrag 3.
+Stand: Auftrag 3 (Release-basiertes Deployment). Aufbau: Infrastruktur und manuelles Deployment (Auftrag 2), danach Secrets-Konzept, Pipeline, Nachweise, Reflexion und Promotion-Strategie (Auftrag 3).
 
 ## Überblick
 
@@ -29,6 +29,24 @@ OpenTofu stellt bereit, wohin und wie deployt wird. Welche Version läuft, entsc
 
 **`ignore_changes = [ami]`:** Die AMI wird mit einer `data`-Quelle als neueste Amazon-Linux-2023-Vorlage gesucht. Erscheint eine neuere Vorlage, würde OpenTofu die Instanz ersetzen, und die deployte Version wäre weg. Mit `lifecycle { ignore_changes = [ami] }` bleibt die bestehende Instanz unberührt, die neue AMI gilt nur bei einer Neuerstellung.
 
+## Laufzeitumgebung reproduzierbar installieren
+
+`user_data` richtet die Instanz beim ersten Start ein (`dnf install`, ttyd, Benutzer, Dienst, nginx).
+
+- **ttyd:** feste Version (`ttyd_version = "1.7.7"`) und feste Prüfsumme (`ttyd_sha256`). Das Skript lädt die Binärdatei von GitHub und prüft sie mit `sha256sum -c`. Stimmt die Prüfsumme nicht, bricht die Installation ab. So kann niemand unbemerkt eine andere Datei unterschieben.
+- **Java:** Das Paket `java-25-amazon-corretto-headless` ist auf Major-Version 25 festgelegt, die genaue Unterversion (25.x.y) nicht. `dnf` installiert den Stand, den das Repository bei der Erstellung anbietet. Das ist eine Grenze der Reproduzierbarkeit. Eine genaue Version liesse sich mit `dnf install java-25-amazon-corretto-headless-<version>` festlegen.
+- **Basis-Image:** Die AMI wird als neueste Amazon-Linux-2023-Vorlage gesucht und ist durch `ignore_changes` bei der laufenden Instanz fixiert (siehe oben).
+
+## Zugriff auf AWS ohne Access Keys (Instance Profile)
+
+Die Instanz hat das Instance Profile `LabInstanceProfile` (im Learner Lab vorhanden, über `data "aws_iam_instance_profile"` eingebunden). Ein Instance Profile verbindet die Instanz mit einer IAM-Rolle. Ruft ein Programm auf der Instanz die AWS-API auf, bekommt es vom Metadaten-Dienst der Instanz (`169.254.169.254`) temporäre Zugangsdaten für diese Rolle. Sie werden automatisch erneuert und laufen ab.
+
+Deshalb liegen auf der Instanz keine Access Keys: Es gibt nichts, das aus einem Backup, einem Image oder einem Repository versehentlich in fremde Hände gelangen könnte.
+
+Eigene IAM-Rollen und Policies sind im Learner Lab nicht erlaubt (`aws_iam_role` schlägt fehl), deshalb wird die vorhandene Rolle benutzt.
+
+In diesem Projekt braucht die Instanz das Profil im Moment nicht: Jar und Frontend kommen vom öffentlichen GitHub-Release und es gibt keinen S3-Bucket. Das Profil ist trotzdem gesetzt, weil es die Voraussetzung wäre, wenn die Instanz später auf S3 oder SSM zugreifen soll (zum Beispiel für das Deployment per `aws ssm send-command`).
+
 ## Entscheid: Wie kommt das Jar auf die Instanz?
 
 Das Skript `/usr/local/bin/tictactest-deploy` lädt das Artefakt direkt vom GitHub-Release herunter (`curl`).
@@ -52,6 +70,10 @@ Der Bucket wurde zwar angelegt, die Ressource aber als fehlgeschlagen markiert. 
 - `config.js` gehört der Infrastruktur. Sie wird von `user_data` geschrieben und baut die URL der Web-Konsole aus der Adresse, von der die Seite geladen wird, plus Port 8080. Im Code steht keine feste Adresse.
 - Das Frontend-Deployment lässt `config.js` stehen (`find ... -not -name config.js -delete`), und das Archiv enthält sie nicht.
 
+### Was nicht in den öffentlichen Ordner gehört
+
+`/var/www/frontend` ist für alle lesbar. Dort darf nie etwas liegen, das ein Geheimnis enthält: AWS-Zugangsdaten, den SSH-Schlüssel, den OpenTofu-State (`*.tfstate`), `terraform.tfvars` (enthält die eigene IP), Tokens oder Konfiguration mit Passwörtern. `config.js` enthält nur die Adresse der Web-Konsole, die ohnehin öffentlich ist. Auch das Jar gehört nicht dorthin, das Frontend-Archiv enthält nur HTML, CSS und JavaScript.
+
 ## Security Group
 
 | Port | Quelle | Begründung |
@@ -62,6 +84,10 @@ Der Bucket wurde zwar angelegt, die Ressource aber als fehlgeschlagen markiert. 
 | 7682 | geschlossen | ttyd lauscht nur auf `127.0.0.1`, erreichbar nur über nginx. |
 
 Ausgehend ist alles erlaubt (für Paket- und Release-Downloads).
+
+## Kapazität
+
+Die Instanz (`t2.micro`) hat 1 GB Arbeitsspeicher. Jeder Besucher bekommt eine eigene JVM mit rund 47 MB. Nach Betriebssystem und nginx bleiben für Spiele ungefähr 600 bis 700 MB, daher sind etwa 12 bis 14 gleichzeitige Spiele möglich (Schätzung, Details in `docs/webkonsole.md`). Darüber hinaus würde der Speicher knapp.
 
 ## Outputs
 
@@ -151,3 +177,122 @@ Vorher: Instanz `i-0e2da770e57689212`, IP `100.48.127.139`, Version 1.2.0.
 - **Vor dem Deployment:** `http://34.234.245.203/` lieferte `403 Forbidden`, `version.txt` `404 Not Found`. `cloud-init status` war `done`. Die Infrastruktur steht, aber ohne Applikation.
 - **Deployment:** `sudo tictactest-deploy backend 1.2.0` und `sudo tictactest-deploy frontend 1.2.0`. Danach zeigten Footer und `version.txt` wieder 1.2.0.
 - **Lehre:** `tofu apply` stellt die Infrastruktur wieder her, aber nicht die Applikation. Das Deployment muss nach einer Neuerstellung wiederholt werden. In Auftrag 3 übernimmt das die Pipeline.
+
+## Secrets-Konzept
+
+**Welche Zugangsdaten braucht die Pipeline?** Der Workflow `Deploy` ruft `aws ssm send-command` auf. Dafür braucht er AWS-Zugangsdaten (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`). Sie stammen aus dem Learner Lab ("AWS Details" → "Show"), sind temporär und laufen mit der Session ab. Für den Download der Release-Artefakte braucht es kein Secret: Das Repository ist öffentlich, und der Download läuft auf der Instanz über das öffentliche GitHub-Release.
+
+**Wo liegen sie?** Die drei Werte liegen als **GitHub Secrets** (Settings → Secrets and variables → Actions). Nicht geheime Werte liegen als **Variables**:
+
+| Typ | Name | Inhalt |
+|---|---|---|
+| Secret | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Zugangsdaten aus dem Lab |
+| Variable | `AWS_REGION` | `us-east-1` |
+| Variable | `INSTANCE_ID` | ID der Instanz (ändert sich nach `tofu destroy`/`apply`) |
+| Variable | `VERSION_URL` | `http://<ip>:8080/version.txt` |
+| Variable | `FRONTEND_URL` | `http://<ip>` |
+
+Der Unterschied: Ein Secret wird nach dem Speichern nicht mehr angezeigt und in den Logs durch `***` ersetzt. Eine Variable ist lesbar und gehört zu Werten, die nicht geheim sind und sich ändern können (IDs, URLs, Region).
+
+**Abgelaufene Credentials.** Die Zugangsdaten gelten nur für eine Lab-Session. Ablauf:
+1. Lab starten, Lab-Seite neu laden (sonst zeigt sie noch die alten Werte), neue Zugangsdaten kopieren.
+2. Die drei Secrets in GitHub ersetzen. Bei neuer Instanz zusätzlich `INSTANCE_ID`, bei neuer IP `VERSION_URL` und `FRONTEND_URL`.
+3. Den Workflow `Deploy` von Hand mit der gewünschten Version starten (`workflow_dispatch`).
+
+Löst man ein Release mit abgelaufenen Zugangsdaten aus, schlägt der Schritt `Check AWS credentials` fehl, bevor irgendetwas deployt wird. Die Fehlermeldung nennt die Ursache und das Vorgehen. Man erkennt das im Actions-Tab am roten `deploy`-Job. Das Release selbst ist trotzdem vorhanden, nur das Deployment fehlt. Nach den neuen Secrets wird mit `workflow_dispatch` nachdeployt.
+
+**Wer sieht die Secrets?** Nur Personen mit Schreibzugriff auf das Repository können Workflows ändern und damit Secrets verwenden. Secrets werden nicht an Workflows aus Forks weitergegeben und sind in Pull Requests von Forks nicht verfügbar. In Logs maskiert GitHub die Werte, trotzdem gilt: Keine Zugangsdaten mit `echo`, `env` oder `set -x` ausgeben. Die Workflow-Logs werden nach jedem Lauf geprüft.
+
+**Schaden bei Veröffentlichung.** Die Lab-Zugangsdaten gelten nur in dieser Session und nur im Learner Lab, der Schaden ist begrenzt. Reaktion: Lab beenden ("End Lab"), damit werden die Zugangsdaten ungültig. Danach Secrets ersetzen. Erscheint der Wert in einem Commit, reicht das Löschen des Commits nicht, er gilt als verbrannt und wird ersetzt.
+
+**In einem echten Unternehmen.** Dort würde man keine langlebigen Schlüssel als Secret ablegen, sondern **OIDC** verwenden: GitHub Actions stellt dem Job ein kurzlebiges Token aus, AWS vertraut diesem Identitätsanbieter (`token.actions.githubusercontent.com`) und gibt einer IAM-Rolle für genau dieses Repository (und optional Branch oder Environment) temporäre Rechte (`aws-actions/configure-aws-credentials` mit `role-to-assume`). Es gibt dann kein Secret, das ablaufen oder gestohlen werden könnte. Im Learner Lab ist das nicht möglich, weil eigene IAM-Rollen und Identitätsanbieter nicht erlaubt sind.
+
+## Pipeline: Von Tag bis Instanz
+
+```
+git tag vX.Y.Z  ──►  Workflow "Release"                      (Tests, e2eTest, Jar, Frontend-Zip, GitHub Release)
+                          │
+                          ▼
+                    Workflow "Deploy"  (wird von Release aufgerufen)
+                          │
+          Job "changes": Vergleich vX.Y.Z gegen vorherigen Release-Tag
+                          │      → Ausgabe: backend=true/false, frontend=true/false
+                          ▼
+          Job "deploy" (concurrency: deploy-tictactest)
+            1. Check AWS credentials
+            2. Backend deployen        (nur wenn backend=true)  ──► SSM ──► tictactest-deploy backend X.Y.Z
+            3. Backend-Version prüfen  (version.txt, 24 × 5 s)
+            4. Frontend deployen       (nur wenn frontend=true) ──► SSM ──► tictactest-deploy frontend X.Y.Z
+            5. Frontend-Version prüfen (frontend-version.txt, 12 × 5 s)
+```
+
+- **Auslöser:** Nur ein Tag `v*` startet den Release. Ein Push auf `main` startet keinen der beiden Workflows `Release` und `Deploy` (der Test-Workflow läuft weiterhin), deshalb wird nichts deployt.
+- **Artefakte:** Deployt werden die Artefakte des Releases. Der Deploy-Workflow baut nichts neu.
+- **Eigener Workflow `deploy.yml`:** Er wird von `release.yml` mit `uses: ./.github/workflows/deploy.yml` aufgerufen und lässt sich über `workflow_dispatch` auch von Hand starten (Rollback, Nachdeployen). Ein Release, das mit dem `GITHUB_TOKEN` erstellt wird, löst keine anderen Workflows aus. Deshalb ruft `release.yml` das Deployment als Job selbst auf, statt auf ein `release`-Ereignis zu warten.
+- **Infrastruktur:** Die Pipeline führt kein `tofu apply` aus. Sie hat dafür keine Berechtigung und keinen Schritt. `tofu apply` läuft weiterhin nur lokal, wenn sich die Infrastruktur ändert.
+- **Befehl auf der Instanz:** `aws ssm send-command` mit `AWS-RunShellScript` (Skript `.github/scripts/ssm-run.sh`). Port 22 und ein privater Schlüssel als Secret sind nicht nötig. Der SSM-Agent läuft auf der Instanz (Status `Online`), die Berechtigung kommt vom `LabInstanceProfile`.
+
+## Änderungen zwischen Releases erkennen
+
+**Pfade.** Zum Backend (Jar) gehören `src/`, `build.gradle`, `settings.gradle`, `gradle.properties`, `gradlew*` und `gradle/`. Zum Frontend gehört `frontend/`. Dateien, die beides betreffen (zum Beispiel `build.gradle`, Start-Skripte), lösen das Backend aus, weil sie das Jar verändern. Reine Doku (`docs/`, `*.md`) und Workflow-Dateien lösen kein Deployment aus. Eine Änderung an einer Workflow-Datei verändert die Applikation nicht, sie wird beim nächsten Release wirksam, weil dort die neue Datei läuft.
+
+**Vergleich mit dem vorherigen Release-Tag, nicht mit dem letzten Commit.** Der Befehl ist `git describe --tags --abbrev=0 --match 'v*' "$TAG^"` (der letzte `v*`-Tag vor dem aktuellen) und `git diff --name-only <vorheriger-tag> <aktueller-tag>`. Begründung: Zwischen zwei Releases liegen meist mehrere Commits. Der letzte Commit würde nur die letzte Änderung zeigen, eine Änderung im Backend vor drei Commits ginge verloren und würde nie deployt. Der Tag-Vergleich liefert alles, was seit dem letzten Release dazugekommen ist. Wurde ein Release abgelehnt oder nie deployt, deployt das nächste Release alles, weil der Vergleich über den vorherigen Tag läuft und nicht über den zuletzt erfolgreich deployten.
+
+**Erster Release.** Gibt es keinen vorherigen Tag, deployt die Pipeline Backend und Frontend.
+
+**Warum kein `paths`-Filter.** Der `paths`-Filter von GitHub Actions bezieht sich auf die Dateien eines einzelnen Push-Ereignisses. Ein Tag-Push ist nur ein Verweis auf einen Commit, der Filter sieht daher nicht, was seit dem letzten Release dazugekommen ist. Zudem hilft er nur beim Auslösen eines Workflows, nicht bei der Entscheidung zwischen Backend und Frontend innerhalb des Workflows.
+
+**Technik.** `actions/checkout` mit `fetch-depth: 0` holt die ganze Historie samt Tags, sonst fehlt der vorherige Tag. Der Job `changes` gibt `backend` und `frontend` als Job-Outputs aus, der Job `deploy` wertet sie mit `if:` aus.
+
+## Backend deployen
+
+- Das Jar wird mit `tictactest-deploy backend <version>` auf die Instanz gebracht (Download vom Release, Symlink `current.jar`, Dienst-Neustart). Die Instanz wird nicht neu erstellt.
+- **Versionsprüfung:** Der Workflow fragt `VERSION_URL` bis zu 24 mal im Abstand von 5 Sekunden (zwei Minuten) ab und vergleicht mit der erwarteten Version. Meldet die Instanz sie nicht, schlägt der Workflow fehl.
+- **Keine parallelen Deployments:** `concurrency: group: deploy-tictactest, cancel-in-progress: false`. Ein zweites Deployment wartet, bis das erste fertig ist, und wird nicht abgebrochen.
+- **Spielerinnen und Spieler beim Neustart:** Jeder Besucher hat eine eigene JVM, die ttyd beim Verbindungsaufbau startet. Der Neustart des Dienstes beendet ttyd samt den laufenden Spielen, die Partie bricht ab. Verhindern liesse sich das mit einem geordneten Auslaufen (neue Verbindungen auf die neue Version, laufende Partien dürfen enden, erst dann alte Prozesse beenden) oder mit zwei Instanzen hinter einem Load Balancer (Blue/Green). Hier ist es nur beschrieben, nicht umgesetzt.
+- **Version nach einem Neustart:** Das Skript setzt den Symlink `/opt/tictactest/current.jar` und der systemd-Dienst startet immer `current.jar`. Nach dem Neustart der Instanz im Learner Lab läuft deshalb dieselbe Version (siehe Experiment 1).
+- **Grenze der Prüfung:** `version.txt` wird vor dem Neustart geschrieben, und ttyd startet das Jar erst bei der ersten Verbindung. Ein Jar, das sich nicht starten lässt, würde daher nicht erkannt. Als Gegenmassnahme könnte man das Jar nach dem Deployment kurz mit `java -jar ... --version` testen oder einen Smoke-Test über die Web-Konsole ausführen.
+
+## Frontend deployen
+
+- `tictactest-deploy frontend <version>` ersetzt den Inhalt von `/var/www/frontend` durch das Archiv des Releases. Dateien, die es nicht mehr gibt, werden gelöscht.
+- **Konfiguration der Infrastruktur:** `config.js` gehört `user_data`, steht nicht im Archiv und wird beim Löschen ausgenommen (`-not -name config.js`). Sie überlebt daher jedes Frontend-Deployment. Würde das Deployment sie löschen, kennte das Frontend die Adresse der Web-Konsole nicht mehr und das Spiel liesse sich nicht starten. Zusätzlich ist es nicht möglich, dass das Archiv sie überschreibt, weil sie nicht darin liegt.
+- **Prüfung:** Der Workflow fragt `FRONTEND_URL/frontend-version.txt` ab (mit Zeitstempel gegen Caching) und vergleicht mit der Version.
+
+## Gezielt eine Version deployen (Rollback)
+
+Der Workflow `Deploy` lässt sich im Actions-Tab mit "Run workflow" und einer Version (z. B. `1.2.0`) starten. Es werden Backend und Frontend dieser Version deployt, ohne Änderungserkennung. Das funktioniert für jede veröffentlichte Version, weil die Artefakte im Release liegen und nicht neu gebaut werden.
+
+- **Kaputtes Release:** Die Pipeline erkennt es, wenn die Version nicht gemeldet wird (siehe Grenze der Prüfung oben). Danach deployt man die letzte funktionierende Version. Dauer: etwa eine Minute für den Workflow.
+- **Nach `tofu destroy` und `tofu apply`:** Die Instanz ist neu und leer. Die Variablen `INSTANCE_ID` (neue Instanz) und, falls die Elastic IP wechselt, `VERSION_URL` und `FRONTEND_URL` müssen angepasst werden. Dann startet man `Deploy` von Hand mit der aktuellen Version. Die Secrets müssen gültig sein.
+
+## Nachweise (Teil 6)
+
+Die Workflow-Läufe stehen im Actions-Tab des Repositories. Zu jedem Fall gehört ein Lauf und der Beleg der Version.
+
+| Fall | Release | Erwartung | Lauf / Beleg |
+|---|---|---|---|
+| Nur Frontend | v1.3.0 | Frontend 1.3.0, Backend bleibt 1.2.0, Log: `Backend deployen: false` | _Link eintragen_ |
+| Nur Backend | _v1.4.0_ | Backend neu, Log: `Frontend deployen: false` | _Link eintragen_ |
+| Beides | _v1.5.0_ | beide neu | _Link eintragen_ |
+| Push auf `main` ohne Tag | – | kein Lauf von `Release` oder `Deploy` | _Screenshot Actions-Tab_ |
+| Rollback | `Deploy` mit `1.2.0` | Frontend zeigt 1.2.0 | _Link eintragen_ |
+| Kaputtes Release | _v1.6.0_ | Workflow schlägt fehl | _Link eintragen_ |
+| Abgelaufene Credentials | – | `Check AWS credentials` schlägt fehl | _Link eintragen_ |
+
+## Reflexion und Promotion-Strategie
+
+**Weg einer Änderung.**
+- Frontend-Änderung: Commit → Pull Request → `main` → Tag `vX.Y.Z` → Release-Workflow (Tests, Zip) → `changes` meldet `frontend=true` → Frontend wird per SSM deployt → `frontend-version.txt` prüft.
+- Backend-Änderung: derselbe Weg, aber `backend=true`: Jar wird deployt, der Dienst startet neu, `version.txt` prüft.
+
+**Automatisiert und manuell.** Automatisiert sind Tests, Build, Release, Änderungserkennung, Deployment und Versionsprüfung. Manuell sind `tofu apply` (nur bei Infrastrukturänderung), das Erneuern der Secrets in jeder Lab-Session und das Anpassen der Variablen nach einer Neuerstellung.
+
+**Umgebungen.** Für dev, staging und prod bräuchte man dieselbe OpenTofu-Konfiguration dreimal mit eigenem State. Gleich bleiben: Aufbau (Instanz, Elastic IP, Security Group, `user_data`). Unterschiedlich sind Namen und Tags, die Instanz-Grösse, die erlaubten Quell-IPs, die Adresse (eigene Elastic IP je Umgebung) und die Variablen in GitHub (je Umgebung eigene Werte unter gleichen Namen über GitHub Environments). Technisch geht das mit einem Modul und je einem Ordner pro Umgebung oder mit Workspaces. Details stehen in `docs/environments.md`.
+
+**Promotion von dev über staging nach prod.**
+- Es wird **dasselbe Artefakt** weitergereicht und nicht pro Umgebung neu gebaut. Nur dann wurde in staging genau das getestet, was in prod läuft. Ein neuer Build könnte (andere Abhängigkeit, anderer Compiler-Stand) etwas anderes ergeben.
+- Ausgelöst wird die Promotion nach staging durch den Tag (automatisch). Nach prod erst nach bestandenen Prüfungen, durch einen manuellen Schritt.
+- Vor prod muss in staging ein Smoke-Test bestehen (Frontend erreichbar, Version stimmt, Web-Konsole startet ein Spiel). Zusätzlich laufen Unit-Tests und e2eTest im Release.
+- Nach prod darf nur, wer als **Required Reviewer** im GitHub Environment `prod` eingetragen ist. Ausserdem können Deployments dort auf Tags `v*` beschränkt werden.
+- **Änderungserkennung bei mehreren Umgebungen:** Die Umgebungen können unterschiedlich weit hinterherhinken (staging hat v1.4.0, prod noch v1.2.0). Der Vergleich gegen den vorherigen Release-Tag würde dann Änderungen von v1.3.0 für prod übersehen. Für prod muss der Vergleich gegen die **in dieser Umgebung laufende Version** erfolgen (z. B. aus `version.txt` der Zielumgebung) statt gegen den vorherigen Tag. Das ist in `docs/environments.md` ausgeführt.
