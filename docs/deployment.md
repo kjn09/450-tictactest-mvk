@@ -268,17 +268,19 @@ Der Workflow `Deploy` lässt sich im Actions-Tab mit "Run workflow" und einer Ve
 
 ## Nachweise (Teil 6)
 
-Die Workflow-Läufe stehen im Actions-Tab des Repositories. Zu jedem Fall gehört ein Lauf und der Beleg der Version.
+Die Läufe stehen im Actions-Tab des Repositories (https://github.com/kjn09/450-tictactest-mvk/actions). Zu jedem Fall gehört ein Lauf und der Beleg der Version (am 13.12.2026 durchgeführt).
 
-| Fall | Release | Erwartung | Lauf / Beleg |
-|---|---|---|---|
-| Nur Frontend | v1.3.0 | Frontend 1.3.0, Backend bleibt 1.2.0, Log: `Backend deployen: false` | _Link eintragen_ |
-| Nur Backend | _v1.4.0_ | Backend neu, Log: `Frontend deployen: false` | _Link eintragen_ |
-| Beides | _v1.5.0_ | beide neu | _Link eintragen_ |
-| Push auf `main` ohne Tag | – | kein Lauf von `Release` oder `Deploy` | _Screenshot Actions-Tab_ |
-| Rollback | `Deploy` mit `1.2.0` | Frontend zeigt 1.2.0 | _Link eintragen_ |
-| Kaputtes Release | _v1.6.0_ (`Main-Class` im Jar zeigt auf eine fehlende Klasse) | Schritt `Smoke test jar on instance` schlägt fehl | _Link eintragen_ |
-| Abgelaufene Credentials | – | `Check AWS credentials` schlägt fehl | _Link eintragen_ |
+| Fall | Release / Lauf | Beobachtung |
+|---|---|---|
+| Nur Frontend | v1.3.0 | Frontend 1.3.0, Backend blieb 1.2.0. Der Job `changes` meldete `Backend deployen: false`. |
+| Nur Backend | v1.4.0 (`Release` #6) | Log: `Vergleiche v1.3.0..v1.4.0`, `Backend deployen: true`, `Frontend deployen: false`. Die Schritte `Deploy frontend` und `Verify frontend version` wurden übersprungen. `version.txt` zeigte `1.4.0`. |
+| Beides | v1.5.0 (`Release` #7) | Log: `Vergleiche v1.4.0..v1.5.0`, beide `true`. Alle Schritte grün, `version.txt` `1.5.0`, Footer "Backend: 1.5.0 · Frontend: 1.5.0", Überschrift orange. |
+| Push auf `main` ohne Tag | Merge von PR #12 | Es liefen nur `Run Tests` (#66) und `Coverage History` (#29), kein `Release` und kein `Deploy`. |
+| Rollback | `Deploy` #1 (von Hand, Version 1.3.0) | Log: `Manuelles Deployment: Backend und Frontend werden deployt.` `Verify backend version` meldete `1.3.0`. Alle Schritte grün, 43 s. |
+| Kaputtes Release | v1.6.0 (`Release` #8) | Tests und Build waren grün (das Jar wird erst im Schritt `Build executable JAR` gebaut, die Tests rufen `main()` direkt auf). `Verify backend version` war ebenfalls grün, weil `version.txt` vor dem Start geschrieben wird. Der Schritt `Smoke test jar on instance` schlug fehl mit `Could not find or load main class ...TicTacToeMainDefekt` und `JAR_DEFEKT`. `Deploy frontend` wurde übersprungen. Rollback mit `Deploy` #2 (von Hand), Dauer 40 s. Behoben mit v1.6.1 (`Main-Class` wiederhergestellt). |
+| Abgelaufene Credentials | `Deploy` #3 | `AWS_SESSION_TOKEN` absichtlich ungültig gesetzt. Der Schritt `Check AWS credentials` schlug fehl (`The security token included in the request is invalid`) mit der Meldung zum Vorgehen, alle weiteren Schritte wurden übersprungen. Nach dem Ersetzen der Secrets und "Re-run" lief derselbe Lauf grün (40 s). |
+
+**Erkenntnis aus dem kaputten Release:** Eine Versionsprüfung allein reicht nicht. Sie war grün, obwohl sich das Jar nicht starten liess. Erst der Smoke-Test auf der Instanz hat den Fehler erkannt. Die Zeit bis wieder eine funktionierende Version läuft, betrug mit manuellem Rollback unter einer Minute (Workflow-Laufzeit), zuzüglich der Zeit, bis der Fehler bemerkt und der Rollback gestartet wird.
 
 ## Reflexion und Promotion-Strategie
 
