@@ -315,6 +315,80 @@ Die Bedingungen für jede Promotion (Quality Gates), die Fehlerklassifikation, d
 |---|---|---|
 | Umgebungskonzept, Matrix, Szenarien | 324-1 | dieses Dokument |
 | Testkonzept mit Gates | 450-1 | `TESTKONZEPT.md` ab 0.3 |
-| staging und prod mit OpenTofu, GitHub Environments | 324-2 | offen |
+| staging und prod mit OpenTofu, GitHub Environments | 324-2 | umgesetzt, siehe Abschnitt 7 (optionaler Teil 5 nicht umgesetzt) |
 | Promotion, Schutz von prod, Hotfix-Weg in der Pipeline | 324-3 | offen |
 | Umgebungsprüfung und Abnahmeprotokoll | 450-2 | offen |
+
+## 7. Umsetzung mit OpenTofu (324-2)
+
+### 7.1 Ansatz gewählt
+
+| | Modul + ein Verzeichnis pro Umgebung | Ein Root-Modul + `.tfvars` pro Umgebung | Workspaces |
+|---|---|---|---|
+| Idee | Ressourcen einmal im Modul `infra/modules/tictactest`, pro Umgebung ein kleines Root-Modul `infra/envs/staging` und `infra/envs/prod` | ein Code, `tofu apply -var-file=staging.tfvars` | ein Code, `tofu workspace new prod` |
+| State | getrennt, weil jedes Verzeichnis seinen eigenen State hat | **gemeinsam**, wenn man nichts unternimmt (derselbe `terraform.tfstate`). Es braucht pro Umgebung ein eigenes Backend oder Verzeichnis. | getrennt pro Workspace, aber im selben Ordner |
+| `tofu destroy` in der falschen Umgebung | trifft nur die Umgebung des Verzeichnisses, in dem man steht. Das Verzeichnis ist im Terminal-Pfad sichtbar. | zerstört, was im aktuellen State steht. Mit dem falschen `-var-file` und dem State der anderen Umgebung wird die falsche Umgebung angegriffen oder alles neu geplant. | trifft den aktuellen Workspace. Welcher aktiv ist, sieht man nicht im Pfad (`tofu workspace show`) und vergisst man leicht. |
+| Aufwand, die bestehende Umgebung zu übernehmen | mittel: Dateien verschieben, `moved`-Blöcke schreiben, State in das neue Verzeichnis kopieren | gering (State bleibt), aber das Namensproblem (siehe unten) bleibt | gering: `tofu workspace new` und State importieren oder umbenennen. Der bestehende State liegt im Workspace `default`. |
+| Unterschiede zwischen Umgebungen | alles per Variablen im Root-Modul, bei Bedarf sogar eigene Ressourcen | nur Variablen | nur Variablen. Ressourcen nur einer Umgebung (zum Beispiel `prevent_destroy`) sind schwierig. |
+
+**Entscheid: Modul und ein Verzeichnis pro Umgebung.** Gründe: (1) Die Verwechslungsgefahr ist am kleinsten, weil die Umgebung im Pfad steht (`infra/envs/prod`) und der State dort liegt. (2) Die Ressourcen sind nur einmal beschrieben (im Modul). (3) Unterschiede (Namen, Instanzgrösse, Tags) sind explizite Variablen im kleinen Root-Modul der Umgebung. Nachteil: etwas mehr Dateien, und `.tfvars` und Lock-Datei gibt es pro Umgebung.
+
+Aufbau:
+
+```
+infra/
+  modules/tictactest/   Schlüsselpaar, Security Group, Instanz, Elastic IP, Outputs, user_data
+  envs/staging/         ruft das Modul auf, eigener State, moved-Blöcke der Übernahme
+  envs/prod/            ruft das Modul auf, eigener State
+  update-github-env.sh  schreibt die Outputs in das GitHub Environment (siehe 7.4)
+```
+
+### 7.2 Bestehende Umgebung wird staging
+
+Vorgehen:
+1. State gesichert: `terraform.tfstate` und `terraform.tfvars` ausserhalb des Repositorys kopiert (`state-backup`).
+2. Ressourcen ins Modul verschoben, die Root-Dateien `main.tf`, `variables.tf`, `outputs.tf` und `user_data.sh.tftpl` per `git mv` ersetzt. State, `terraform.tfvars` und Lock-Datei in `infra/envs/staging` kopiert.
+3. In `infra/envs/staging/main.tf` vier `moved`-Blöcke (`aws_key_pair`, `aws_security_group`, `aws_instance`, `aws_eip`): `from = aws_key_pair.tictactest`, `to = module.tictactest.aws_key_pair.tictactest` und so weiter. Der Grund: Im State heissen die Ressourcen `aws_instance.tictactest`, im Modul heissen sie `module.tictactest.aws_instance.tictactest`. Ohne `moved` würde OpenTofu die alten Ressourcen löschen und im Modul neue erstellen. `tofu state mv` macht dasselbe von Hand und ohne Spur im Code. Ich habe `moved` gewählt, weil der Schritt im Repository dokumentiert und wiederholbar ist.
+4. `tofu plan` **vor** dem Apply: *1 to add, 3 to change, 1 to destroy*.
+
+| Ressource | Folge | Grund |
+|---|---|---|
+| Schlüsselpaar, Security Group | unverändert (nur Tag-Änderung) | staging behält die bisherigen Namen `tictactest-key` und `tictactest-ssh`, damit nichts neu erstellt wird. Der Name ist bei beiden Ressourcen ein Merkmal, das beim Ändern zum Neuaufbau führt. |
+| Elastic IP | geändert (Tags, Zuordnung zur neuen Instanz) | die URL bleibt gleich (`34.234.245.203`) |
+| Instanz | **ersetzt** | Die Umgebung heisst jetzt `staging`. Der Wert gelangt als `TICTACTEST_ENV` ins `user_data`, und die Instanz wird bei einer Änderung von `user_data` ersetzt (`user_data_replace_on_change`). |
+
+Die Neuerstellung der Instanz nehme ich bei staging in Kauf, weil staging keine Daten hat und ein Deployment die Version in einer Minute zurückbringt. Sie hat eine neue Instanz-ID (`i-0bd1bb2c47b8e9ff0`). Die Adresse blieb gleich. Danach musste ich die Version neu deployen (Workflow `Deploy`, Version 1.6.1).
+
+Alle Tags: `default_tags` im Provider setzt `Environment` und `Project` auf jede Ressource, ohne dass das Modul sie kennen muss. Die Namen der Instanz und der Elastic IP stehen als Variablen im Root-Modul (`tictactest-staging`, `tictactest-prod`).
+
+### 7.3 prod
+
+`infra/envs/prod` ruft dasselbe Modul mit anderen Werten auf. Namen mit Präfix: `tictactest-prod-key`, `tictactest-prod-ssh`, `tictactest-prod`, `tictactest-prod-eip`. Eigener State im eigenen Verzeichnis. Ergebnis: 4 Ressourcen neu, Elastic IP `13.216.178.125`, Instanz `i-01280823ee4027cb8`. Der Release 1.6.1 wurde von Hand per SSM deployt (`tictactest-deploy backend 1.6.1` und `frontend 1.6.1`, wie in Web-App-Auftrag 2). Die Seite meldet *Backend: 1.6.1, Frontend: 1.6.1*, `version.txt` beider Umgebungen meldet `1.6.1`.
+
+**Isolation.** Ich habe staging mit `tofu destroy` abgebaut und mit `tofu apply` neu aufgebaut, während ein Befehl alle zehn Sekunden `http://13.216.178.125:8080/version.txt` (prod) abfragte. Zwischen 20:30 und 20:34 Uhr meldete prod bei jeder der 24 Abfragen `1.6.1`, ohne Unterbruch. Staging hat danach eine neue Adresse (`52.55.55.23`) und eine neue Instanz-ID (`i-05f85348e9efa4f22`), weil die Elastic IP mit dem Destroy freigegeben wurde. Deshalb gilt: Der State jeder Umgebung ist getrennt, ein Destroy in `infra/envs/staging` kennt prod nicht. Beide haben auch eigene Namen und Tags, es gibt keine gemeinsame Ressource (Schlüsselpaar und Security Group sind pro Umgebung getrennt, nur das Instance Profile `LabInstanceProfile` ist vom Lab vorgegeben und gehört beiden).
+
+### 7.4 GitHub Environments
+
+Angelegt: `staging` und `prod`. In beiden dieselben Variablen: `INSTANCE_ID`, `VERSION_URL`, `FRONTEND_URL`. Nur die Werte unterscheiden sich:
+
+| Variable | staging | prod |
+|---|---|---|
+| `INSTANCE_ID` | `i-05f85348e9efa4f22` | `i-01280823ee4027cb8` |
+| `VERSION_URL` | `http://52.55.55.23:8080/version.txt` | `http://13.216.178.125:8080/version.txt` |
+| `FRONTEND_URL` | `http://52.55.55.23` | `http://13.216.178.125` |
+
+Der Job `deploy` im Workflow `Deploy` verwendet `environment: staging` (mit `url: ${{ vars.FRONTEND_URL }}`) und sieht nur noch die Werte von staging. Der Release löst weiter automatisch ein Deployment auf staging aus. Der Workflow `Show environment` (manuell, mit Auswahl der Umgebung) gibt die Variablen aus und zeigt, dass derselbe Job mit `staging` und mit `prod` andere Werte erhält. Er gibt keine Secrets aus.
+
+| staging (Lauf #4) | prod (Lauf #5) |
+|---|---|
+| ![Show environment staging](img/17-show-environment-staging.png) | ![Show environment prod](img/18-show-environment-prod.png) |
+
+Der Workflow hat ausserdem einen Fehler aufgedeckt: Die Variablen des Environments `prod` enthielten nach dem Neuaufbau von staging die Werte von staging (`i-05f8…`, `52.55.55.23`), weil ich beim Anpassen im falschen Environment gelandet war. Ein Deployment nach prod hätte die staging-Instanz getroffen. Nach der Korrektur zeigt der Workflow die richtigen Werte (Bilder oben). Das ist der Grund, warum die Prüfung mit `Show environment` nach jedem Umbau sinnvoll ist, und warum das Skript `update-github-env.sh` die Werte pro Umgebung aus den Outputs setzt, statt sie von Hand zu tippen.
+
+Das Skript `infra/update-github-env.sh <umgebung>` liest die OpenTofu-Outputs (`tofu output -raw`) und setzt die Variablen mit `gh variable set --env`. Auf meinem Rechner ist `gh` nicht installiert, ich habe die Variablen deshalb von Hand im Browser gesetzt (Settings → Environments). Das Skript ist nicht getestet.
+
+**Welche Werte muss ich nach `tofu destroy` und `tofu apply` in GitHub anpassen? Wie vergesse ich keinen?** `INSTANCE_ID` (neue Instanz), und weil die Elastic IP mit dem Destroy verschwindet, auch `VERSION_URL` und `FRONTEND_URL` (neue IP). Zusätzlich die Links im README. Die AWS-Secrets sind Repository-Secrets und ändern sich nicht durch Tofu. Damit ich keinen vergesse: das Skript `update-github-env.sh` setzt alle drei Werte aus den Outputs, und `gh variable list --env <name>` zeigt danach, was gesetzt ist. Ohne Skript ist die Checkliste: `tofu output` neben die drei Variablen legen. Merkt man es nicht, schlägt der nächste Deploy fehl (so geschehen bei Deploy #5: `InvalidInstanceId`, weil `INSTANCE_ID` noch die alte, abgebaute Instanz enthielt).
+
+### 7.5 Nicht umgesetzt (optionaler Teil 5)
+
+Unterschiede zwischen staging und prod aus der Matrix (kein SSH auf prod, Banner "STAGING", `prevent_destroy` nur für prod, Wiederherstellung von Frontend-Dateien) sind **nicht** umgesetzt. Zur Frage, ob `lifecycle { prevent_destroy }` nur für prod funktioniert: Mit meinem Ansatz nicht direkt. `prevent_destroy` muss ein fester Wert sein (keine Variable), und die Ressourcen stehen nur einmal im Modul, es würde also für beide Umgebungen gelten. Möglichkeiten: die Instanz aus dem Modul in die Root-Module der Umgebungen verlagern (dann Copy-Paste, was der Auftrag ausschliesst) oder prod mit einem Schutz ausserhalb von OpenTofu schützen (zum Beispiel AWS-Terminierungsschutz `disable_api_termination`, der sich per Variable setzen lässt). Das Testkonzept und die Umgebungsprüfungen (450-2) markieren diese Punkte als nicht umgesetzt.
