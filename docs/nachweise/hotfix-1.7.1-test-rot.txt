@@ -1,0 +1,15 @@
+Nachweis Hotfix 1.7.1: Der geaenderte Test ist rot, bevor der Code korrigiert wird (Test zuerst)
+Datum: 2026-12-14, ca. 21:31
+Stand: Branch hotfix/1.7.1 (abgezweigt vom Tag v1.7.0), Code enthaelt noch den Tippfehler "where to to put"
+Befehl: .\gradlew.bat test
+
+> Task :test
+
+HumanPlayerTest > asksForTheNextMoveOfTheGivenColor(StdOut) FAILED
+    java.lang.AssertionError at HumanPlayerTest.java:25
+
+41 tests completed, 1 failed
+BUILD FAILED in 6s
+
+Ergebnis: Der Test erwartet den korrekten Satz "where to put the next CIRCLE? (0-8):" und scheitert am Tippfehler im Code.
+Erst danach folgt die Korrektur in HumanPlayer.java.

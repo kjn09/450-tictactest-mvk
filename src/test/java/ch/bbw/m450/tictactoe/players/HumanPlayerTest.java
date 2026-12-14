@@ -22,7 +22,7 @@ class HumanPlayerTest implements WithAssertions {
 	void asksForTheNextMoveOfTheGivenColor(StdOut out) {
 		player.play(new Stone[9], Stone.CIRCLE);
 		assertThat(String.join("\n", out.capturedLines()))
-				.contains("where to to put the next CIRCLE? (0-8):");
+				.contains("where to put the next CIRCLE? (0-8):");
 	}
 
 	@Test
