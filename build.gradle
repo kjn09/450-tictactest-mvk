@@ -45,6 +45,30 @@ check {
 	dependsOn e2eTest
 }
 
+// Umgebungspruefungen: eigener Source Set und eigener Task, laufen nie bei ./gradlew test.
+// Zielumgebung ueber Umgebungsvariablen: TARGET_ENV (staging oder prod) und TARGET_FRONTEND_URL.
+sourceSets {
+	environmentTest {
+		java.srcDir 'src/environmentTest/java'
+	}
+}
+
+tasks.register('environmentTest', Test) {
+	description = 'Checks an environment from the outside (TARGET_ENV, TARGET_FRONTEND_URL)'
+	group = 'verification'
+	testClassesDirs = sourceSets.environmentTest.output.classesDirs
+	classpath = sourceSets.environmentTest.runtimeClasspath
+	useJUnitPlatform()
+	systemProperty 'env.name', System.getenv('TARGET_ENV') ?: ''
+	systemProperty 'env.frontendUrl', System.getenv('TARGET_FRONTEND_URL') ?: ''
+	outputs.upToDateWhen { false }
+	testLogging {
+		events 'passed', 'skipped', 'failed'
+		showStandardStreams = false
+	}
+}
+
+
 jacocoTestReport { 
 	dependsOn test
 	finalizedBy jacocoTestCoverageVerification
@@ -81,4 +105,8 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	testImplementation 'org.junit-pioneer:junit-pioneer:2.3.0'
 	testImplementation 'com.approvaltests:approvaltests:31.0.0'
+
+	environmentTestImplementation 'org.assertj:assertj-core:3.27.7'
+	environmentTestImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
+	environmentTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

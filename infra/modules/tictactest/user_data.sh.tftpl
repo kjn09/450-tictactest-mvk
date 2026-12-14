@@ -20,7 +20,9 @@ chown tictactest:tictactest /opt/tictactest
 cat > /var/www/frontend/config.js <<'CFG'
 window.TICTACTEST_CONFIG = {
   consoleUrl: window.location.protocol + "//" + window.location.hostname + ":8080/",
-  versionUrl: window.location.protocol + "//" + window.location.hostname + ":8080/version.txt"
+  versionUrl: window.location.protocol + "//" + window.location.hostname + ":8080/version.txt",
+  environment: "${environment}",
+  banner: "${banner}"
 };
 CFG
 
@@ -87,6 +89,7 @@ cat > /etc/nginx/conf.d/tictactest.conf <<'NGINX'
 server {
     listen 80 default_server;
     server_name _;
+    server_tokens ${server_tokens};
     root /var/www/frontend;
     index index.html;
 
@@ -98,6 +101,7 @@ server {
 
 server {
     listen 8080;
+    server_tokens ${server_tokens};
 
     location = /version.txt {
         root /var/www/tictactest;

@@ -35,7 +35,8 @@ variable "public_key_path" {
 
 variable "ssh_allowed_cidr" {
   type        = string
-  description = "IP-Bereich, der per SSH verbinden darf, zum Beispiel 203.0.113.7/32"
+  default     = null
+  description = "IP-Bereich, der per SSH verbinden darf, zum Beispiel 203.0.113.7/32. null = kein SSH-Zugang von aussen."
 }
 
 variable "ttyd_version" {

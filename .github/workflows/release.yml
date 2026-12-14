@@ -17,8 +17,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check that the tag is on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # Normale Releases liegen auf main. Ein Hotfix-Tag liegt auf einem Branch hotfix/*, der vom Stand ausgeht, der auf prod laeuft.
+      - name: Check that the tag is on main or on a hotfix branch
+        id: where
+        run: |
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Der Tag liegt auf main."
+            echo "hotfix=false" >> "$GITHUB_OUTPUT"
+          elif git branch -r --contains "$GITHUB_SHA" | grep -qE 'origin/hotfix/'; then
+            echo "Der Tag liegt auf einem Hotfix-Branch."
+            echo "hotfix=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Der Tag liegt weder auf main noch auf einem Branch hotfix/*."
+            exit 1
+          fi
 
       - name: Set up JDK
         uses: actions/setup-java@v6
@@ -59,16 +71,22 @@ jobs:
             echo "Artefakt: tictactest-frontend-$VERSION.zip"
           } > release-notes.md
 
+      # Ein Hotfix ist nicht der neueste Release, auch wenn er zuletzt erstellt wird.
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "build/libs/tictactest-$VERSION.jar" "tictactest-frontend-$VERSION.zip" --title "TicTacTest $GITHUB_REF_NAME" --notes-file release-notes.md
+          IS_HOTFIX: ${{ steps.where.outputs.hotfix }}
+        run: |
+          LATEST_FLAG=""
+          if [ "$IS_HOTFIX" = "true" ]; then LATEST_FLAG="--latest=false"; fi
+          gh release create "$GITHUB_REF_NAME" "build/libs/tictactest-$VERSION.jar" "tictactest-frontend-$VERSION.zip" --title "TicTacTest $GITHUB_REF_NAME" --notes-file release-notes.md $LATEST_FLAG
 
   # Ein Release, der mit dem GITHUB_TOKEN erstellt wird, startet keine anderen Workflows.
-  # Deshalb wird das Deployment hier direkt aufgerufen.
+  # Deshalb wird das Deployment hier direkt aufgerufen. Jeder Release landet automatisch auf staging.
   deploy:
     needs: release
     uses: ./.github/workflows/deploy.yml
     with:
       version: ${{ github.ref_name }}
+      environment: staging
     secrets: inherit

@@ -1,12 +1,16 @@
 name: Deploy
 
-# Wird vom Release-Workflow aufgerufen (workflow_call) oder von Hand gestartet (workflow_dispatch).
-# Deployt werden die Artefakte des GitHub-Releases, es wird nichts neu gebaut.
+# Deployt die Artefakte eines GitHub-Releases in EINE Umgebung (staging oder prod). Es wird nichts neu gebaut.
+# Aufgerufen vom Release-Workflow (staging), vom Workflow Promote (prod) oder von Hand (workflow_dispatch, mit Auswahl der Umgebung).
+# Konfiguration und Secrets kommen aus dem GitHub Environment (vars.*), nichts ist fest verdrahtet.
 
 on:
   workflow_call:
     inputs:
       version:
+        required: true
+        type: string
+      environment:
         required: true
         type: string
       mode:
@@ -19,75 +23,31 @@ on:
         description: 'Version (z. B. 1.2.0). Backend und Frontend dieser Version werden deployt.'
         required: true
         type: string
+      environment:
+        description: 'Umgebung'
+        required: true
+        type: choice
+        options:
+          - staging
+          - prod
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    runs-on: ubuntu-24.04
-    outputs:
-      version: ${{ steps.detect.outputs.version }}
-      backend: ${{ steps.detect.outputs.backend }}
-      frontend: ${{ steps.detect.outputs.frontend }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Detect changes since previous release tag
-        id: detect
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          MODE: ${{ inputs.mode }}
-        run: |
-          set -euo pipefail
-          VERSION="${INPUT_VERSION#v}"
-          TAG="v$VERSION"
-          if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "::error::Tag $TAG existiert nicht"
-            exit 1
-          fi
-          BACKEND=true
-          FRONTEND=true
-          if [ "$MODE" = "detect" ]; then
-            PREV=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
-            if [ -z "$PREV" ]; then
-              echo "Kein vorheriger Release-Tag: erster Release, Backend und Frontend werden deployt."
-            else
-              echo "Vergleiche $PREV..$TAG"
-              FILES=$(git diff --name-only "$PREV" "$TAG")
-              echo "Geaenderte Dateien:"
-              echo "$FILES"
-              BACKEND=false
-              FRONTEND=false
-              if echo "$FILES" | grep -qE '^(src/|build\.gradle$|settings\.gradle$|gradle\.properties$|gradlew|gradle/)'; then BACKEND=true; fi
-              if echo "$FILES" | grep -qE '^frontend/'; then FRONTEND=true; fi
-            fi
-          else
-            echo "Manuelles Deployment: Backend und Frontend werden deployt."
-          fi
-          echo "Backend deployen: $BACKEND"
-          echo "Frontend deployen: $FRONTEND"
-          {
-            echo "version=$VERSION"
-            echo "backend=$BACKEND"
-            echo "frontend=$FRONTEND"
-          } >> "$GITHUB_OUTPUT"
-
   deploy:
-    needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
     environment:
-      name: staging
+      name: ${{ inputs.environment }}
       url: ${{ vars.FRONTEND_URL }}
+    # Zwei Deployments in dieselbe Umgebung laufen nie gleichzeitig, verschiedene Umgebungen schon.
     concurrency:
-      group: deploy-tictactest
+      group: deploy-${{ inputs.environment }}
       cancel-in-progress: false
     env:
-      VERSION: ${{ needs.changes.outputs.version }}
+      TARGET_ENV: ${{ inputs.environment }}
+      INPUT_VERSION: ${{ inputs.version }}
+      MODE: ${{ inputs.mode || 'manual' }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
@@ -98,20 +58,49 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Gate Freigabe (nur prod)
+        if: inputs.environment == 'prod'
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          bash scripts/check-approval.sh "$VERSION" "$MODE"
 
       - name: Check AWS credentials
         run: |
           if ! aws ssm describe-instance-information --query "InstanceInformationList[].PingStatus" --output text > /dev/null; then
-            echo "::error::AWS-Zugangsdaten ungueltig oder abgelaufen. Lab starten, neue Credentials in die GitHub Secrets eintragen und den Workflow 'Deploy' mit dieser Version erneut starten."
+            echo "::error::AWS-Zugangsdaten ungueltig oder abgelaufen. Lab starten, neue Credentials in die GitHub Secrets eintragen und den Workflow erneut starten."
             exit 1
           fi
 
+      - name: Detect changes against the version running in this environment
+        id: detect
+        run: |
+          set -euo pipefail
+          VERSION="${INPUT_VERSION#v}"
+          RUN_BACKEND=$(curl -fsS --max-time 10 "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
+          RUN_FRONTEND=$(curl -fsS --max-time 10 "$FRONTEND_URL/frontend-version.txt?t=$(date +%s)" 2>/dev/null | tr -d '[:space:]' || true)
+          echo "Umgebung $TARGET_ENV: Backend laeuft '$RUN_BACKEND', Frontend laeuft '$RUN_FRONTEND', neue Version '$VERSION', Modus '$MODE'"
+          RESULT=$(bash scripts/detect-changes.sh "$VERSION" "$MODE" "$RUN_BACKEND" "$RUN_FRONTEND")
+          echo "$RESULT"
+          {
+            echo "$RESULT"
+            echo "version=$VERSION"
+            echo "run_backend=$RUN_BACKEND"
+            echo "run_frontend=$RUN_FRONTEND"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Deploy backend
-        if: needs.changes.outputs.backend == 'true'
+        if: steps.detect.outputs.backend == 'true'
+        env:
+          VERSION: ${{ steps.detect.outputs.version }}
         run: bash .github/scripts/ssm-run.sh "/usr/local/bin/tictactest-deploy backend $VERSION"
 
       - name: Verify backend version
-        if: needs.changes.outputs.backend == 'true'
+        if: steps.detect.outputs.backend == 'true'
+        env:
+          VERSION: ${{ steps.detect.outputs.version }}
         run: |
           for i in $(seq 1 24); do
             GOT=$(curl -fsS --max-time 5 "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
@@ -123,23 +112,50 @@ jobs:
           exit 1
 
       - name: Smoke test jar on instance
-        if: needs.changes.outputs.backend == 'true'
+        if: steps.detect.outputs.backend == 'true'
         run: |
           SCRIPT=$(base64 -w0 scripts/smoke-jar.sh)
           bash .github/scripts/ssm-run.sh "echo $SCRIPT | base64 -d | bash"
 
       - name: Deploy frontend
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.detect.outputs.frontend == 'true'
+        env:
+          VERSION: ${{ steps.detect.outputs.version }}
         run: bash .github/scripts/ssm-run.sh "/usr/local/bin/tictactest-deploy frontend $VERSION"
 
-      - name: Verify frontend version
-        if: needs.changes.outputs.frontend == 'true'
+      - name: Smoke tests (Frontend, Web-Konsole, Versionen)
+        env:
+          VERSION: ${{ steps.detect.outputs.version }}
+          BACKEND_DEPLOYED: ${{ steps.detect.outputs.backend }}
+          FRONTEND_DEPLOYED: ${{ steps.detect.outputs.frontend }}
+          RUN_BACKEND: ${{ steps.detect.outputs.run_backend }}
+          RUN_FRONTEND: ${{ steps.detect.outputs.run_frontend }}
         run: |
-          for i in $(seq 1 12); do
-            GOT=$(curl -fsS --max-time 5 "$FRONTEND_URL/frontend-version.txt?t=$(date +%s)" 2>/dev/null | tr -d '[:space:]' || true)
-            echo "Versuch $i: Frontend meldet '$GOT', erwartet '$VERSION'"
-            if [ "$GOT" = "$VERSION" ]; then exit 0; fi
-            sleep 5
-          done
-          echo "::error::Frontend meldet nicht die Version $VERSION"
-          exit 1
+          # Was deployt wurde, muss die neue Version melden. Was nicht deployt wurde, meldet weiter die bisherige.
+          if [ "$BACKEND_DEPLOYED" = "true" ]; then EXPECT_B="$VERSION"; else EXPECT_B="$RUN_BACKEND"; fi
+          if [ "$FRONTEND_DEPLOYED" = "true" ]; then EXPECT_F="$VERSION"; else EXPECT_F="$RUN_FRONTEND"; fi
+          bash scripts/smoke-http.sh "$FRONTEND_URL" "$VERSION_URL" "$EXPECT_B" "$EXPECT_F"
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Environment tests
+        env:
+          TARGET_FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+        run: ./gradlew environmentTest
+
+      - name: Upload environment test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: environment-test-report-${{ inputs.environment }}-${{ steps.detect.outputs.version }}
+          path: |
+            build/reports/tests/environmentTest
+            build/test-results/environmentTest
+          if-no-files-found: warn

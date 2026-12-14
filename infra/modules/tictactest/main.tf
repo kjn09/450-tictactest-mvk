@@ -34,12 +34,16 @@ resource "aws_security_group" "ssh" {
   name        = var.security_group_name
   description = "Allow SSH"
 
-  ingress {
-    description = "SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.ssh_allowed_cidr]
+  # SSH nur, wenn ein Adressbereich angegeben ist. Ohne Angabe (null) gibt es keine SSH-Regel (prod).
+  dynamic "ingress" {
+    for_each = var.ssh_allowed_cidr == null ? [] : [var.ssh_allowed_cidr]
+    content {
+      description = "SSH"
+      from_port   = 22
+      to_port     = 22
+      protocol    = "tcp"
+      cidr_blocks = [ingress.value]
+    }
   }
 
   ingress {
@@ -84,8 +88,10 @@ resource "aws_instance" "tictactest" {
   user_data = replace(templatefile("${path.module}/user_data.sh.tftpl", {
     ttyd_version = var.ttyd_version
     ttyd_sha256  = var.ttyd_sha256
-    github_repo  = var.github_repo
-    environment  = var.environment
+    github_repo   = var.github_repo
+    environment   = var.environment
+    banner        = var.environment == "staging" ? "STAGING" : ""
+    server_tokens = var.environment == "prod" ? "off" : "on"
   }), "\r\n", "\n")
 
   user_data_replace_on_change = true
