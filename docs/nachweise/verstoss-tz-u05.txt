@@ -1,0 +1,30 @@
+Nachweis 450-2: Der Umgebungstest erkennt einen Verstoss (TZ-U05, Port 22 auf prod)
+Datum: 2026-12-14, ca. 20:38
+Ziel: prod (TARGET_ENV=prod, TARGET_FRONTEND_URL=http://13.216.178.125), lokal ausgefuehrt
+
+1) Verstoss provoziert: Port 22 auf der prod-Security-Group (sg-0fa0407166021a6f0) fuer 0.0.0.0/0 geoeffnet
+   aws ec2 authorize-security-group-ingress --group-id sg-0fa0407166021a6f0 --protocol tcp --port 22 --cidr 0.0.0.0/0
+   -> Return: true (Regel sgr-0fae328b3917cd076)
+
+2) .\gradlew.bat environmentTest --rerun-tasks
+
+EnvironmentTest > TZ-U06: Der interne ttyd-Port 7682 ist von aussen nicht erreichbar PASSED
+EnvironmentTest > TZ-U07: Auf prod gibt der Webserver keine internen Informationen preis PASSED
+EnvironmentTest > TZ-U03: Auf staging ist der STAGING-Hinweis konfiguriert SKIPPED
+EnvironmentTest > TZ-U01: Das Frontend verwendet das Backend derselben Umgebung PASSED
+EnvironmentTest > TZ-U05: Auf prod ist Port 22 von aussen nicht erreichbar FAILED
+    org.opentest4j.AssertionFailedError at EnvironmentTest.java:91
+EnvironmentTest > TZ-U04: Auf prod ist kein STAGING-Hinweis sichtbar PASSED
+EnvironmentTest > TZ-U02: config.js nennt die Umgebung, auf der sie liegt PASSED
+
+7 tests completed, 1 failed, 1 skipped
+BUILD FAILED in 17s
+
+3) Verstoss behoben: Regel wieder entfernt
+   aws ec2 revoke-security-group-ingress --group-id sg-0fa0407166021a6f0 --protocol tcp --port 22 --cidr 0.0.0.0/0
+   -> Return: true (Regel sgr-0fae328b3917cd076 entfernt)
+
+4) .\gradlew.bat environmentTest --rerun-tasks
+   BUILD SUCCESSFUL in 11s
+
+Ergebnis: Mit dem Verstoss wird genau der zugehoerige Test (TZ-U05) rot und der Build schlaegt fehl. Nach der Korrektur ist alles wieder gruen. Der Test prueft also das Verhalten und nicht nur, ob er laeuft.

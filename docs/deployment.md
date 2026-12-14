@@ -221,6 +221,8 @@ Löst man ein Release mit abgelaufenen Zugangsdaten aus, schlägt der Schritt `C
 
 ## Pipeline: Von Tag bis Instanz
 
+> Stand vor Auftrag 324-3 (nur staging). Der heutige Ablauf mit Promotion nach prod steht im Abschnitt "Pipeline ab 324-3" weiter unten.
+
 ```
 git tag vX.Y.Z  ──►  Workflow "Release"                      (Tests, e2eTest, Jar, Frontend-Zip, GitHub Release)
                           │
@@ -243,6 +245,55 @@ git tag vX.Y.Z  ──►  Workflow "Release"                      (Tests, e2eTe
 - **Eigener Workflow `deploy.yml`:** Er wird von `release.yml` mit `uses: ./.github/workflows/deploy.yml` aufgerufen und lässt sich über `workflow_dispatch` auch von Hand starten (Rollback, Nachdeployen). Ein Release, das mit dem `GITHUB_TOKEN` erstellt wird, löst keine anderen Workflows aus. Deshalb ruft `release.yml` das Deployment als Job selbst auf, statt auf ein `release`-Ereignis zu warten.
 - **Infrastruktur:** Die Pipeline führt kein `tofu apply` aus. Sie hat dafür keine Berechtigung und keinen Schritt. `tofu apply` läuft weiterhin nur lokal, wenn sich die Infrastruktur ändert.
 - **Befehl auf der Instanz:** `aws ssm send-command` mit `AWS-RunShellScript` (Skript `.github/scripts/ssm-run.sh`). Port 22 und ein privater Schlüssel als Secret sind nicht nötig. Der SSM-Agent läuft auf der Instanz (Status `Online`), die Berechtigung kommt vom `LabInstanceProfile`.
+
+## Pipeline ab 324-3: Release, Promotion und prod
+
+```
+Tag vX.Y.Z ─► release.yml    Tests, Jar, Frontend-Zip, GitHub Release
+                  │
+                  └─► deploy.yml (environment: staging)
+                         Credentials ─ Änderungserkennung ─ Deploy ─ Smoke (Jar, HTTP) ─ environmentTest
+
+Abnahme auf staging (Mensch) ─► docs/abnahme/X.Y.Z.md auf main  (Freigabeentscheid)
+
+promote.yml (von Hand, Version X.Y.Z)
+  Job gates (environment: staging)
+     Protokoll prüfen ─ staging läuft genau diese Version ─ Smoke ─ environmentTest
+  Job prod  (deploy.yml, environment: prod)    ← wartet auf Required Reviewer
+     Protokoll prüfen ─ Credentials ─ Änderungserkennung ─ Deploy ─ Smoke ─ environmentTest
+```
+
+- **Dasselbe Artefakt.** Prod bekommt das Jar und das Frontend-Zip des GitHub-Releases, nichts wird neu gebaut. Beleg: Die SHA-256-Prüfsumme von `/opt/tictactest/current.jar` ist auf staging und prod identisch (`docs/nachweise/checksum-1.7.0.txt`).
+- **Ein Workflow für beide Umgebungen.** `deploy.yml` hat den Eingabewert `environment` (staging oder prod). Der Job setzt `environment: ${{ inputs.environment }}` und liest daher `INSTANCE_ID`, `VERSION_URL` und `FRONTEND_URL` aus der gewählten Umgebung. Pro Umgebung gilt `concurrency: deploy-<umgebung>`: Zwei Deployments auf dieselbe Umgebung laufen nie gleichzeitig.
+- **Änderungserkennung gegen die laufende Version.** `scripts/detect-changes.sh` fragt die Version ab, die in der **Zielumgebung** läuft, und vergleicht dagegen (nicht gegen den vorherigen Tag). Läuft schon dieselbe Version, wird nichts deployt. Ist die laufende Version unbekannt (leere Instanz), wird alles deployt. Damit bekommt prod beim ersten Release nach längerer Zeit alle Änderungen, auch wenn staging dazwischen mehrere Versionen gesehen hat.
+- **Schutz von prod, zwei Ebenen.** (1) Das Skript `scripts/check-approval.sh` verlangt in `docs/abnahme/<Version>.md` auf `origin/main` die Zeile `Freigabeentscheid: freigegeben`. Bei `abgelehnt` oder fehlendem Protokoll bricht der Workflow ab, auch bei einem manuellen `Deploy` nach prod. Bei einer Promotion darf das Datum des Protokolls höchstens 5 Tage alt sein. (2) Das GitHub Environment `prod` verlangt einen Required Reviewer (hier die einzige Person im Projekt, "Prevent self-review" ist ausgeschaltet, weil es nur eine Person gibt, und "Allow administrators to bypass" ist ebenfalls ausgeschaltet) und erlaubt Deployments nur vom Branch `main` und von Tags `v*`.
+- **Staging läuft mit genau dem Release, das promotet wird.** Der Job `gates` bringt staging auf die Version, bevor prod an die Reihe kommt. Eine abgenommene Version ist dadurch auch die, die in den Gates getestet wurde.
+- **Zugangsdaten.** Die AWS-Secrets bleiben Repository-Secrets (gleiches Lab-Konto). Weder Skripte noch Workflows enthalten Zugangsdaten, nichts wird ausgegeben.
+
+### Abgelaufene Zugangsdaten zwischen Deployment auf staging und Freigabe
+
+*Frage: Staging ist deployt, die Abnahme dauert, und die Lab-Session läuft ab. Was passiert bei der Promotion?*
+
+Die Zugangsdaten gelten nur für eine Lab-Session. Je nach Zeitpunkt zeigt sich das an zwei Stellen:
+- **Beim Start der Promotion** schlägt im Job `gates` der Schritt `Check AWS credentials` fehl. Der Job `prod` startet nicht (`needs: gates`).
+- **Nach der Freigabe**, wenn die Zugangsdaten zwischen `gates` und der Freigabe abgelaufen sind: Der Job `prod / deploy` startet, scheitert aber als Erstes im Schritt `Check AWS credentials` mit `ExpiredToken`. Es wurde nichts deployt, prod bleibt unverändert.
+
+Vorgehen: Lab starten, Lab-Seite neu laden (F5, sonst sind noch die alten Werte sichtbar), die drei Repository-Secrets ersetzen und den fehlgeschlagenen Lauf mit "Re-run failed jobs" wiederholen. Eine Instanz wurde nicht verändert, deshalb braucht es keinen Rollback. Bei prod verlangt GitHub nach dem Wiederholen eine neue Freigabe [Likely]. Dasselbe ist beim Release 1.7.0 auf staging passiert: `Check AWS credentials` meldete `ExpiredToken`, nach dem Ersetzen der Secrets lief "Re-run failed jobs" grün (Belege: [Fehler](img/21-release-1.7.0-credentials-abgelaufen.png), [grün](img/22-release-1.7.0-deploy-staging.png)). Das Alter des Abnahmeprotokolls (höchstens 5 Tage) läuft währenddessen weiter.
+
+### Hotfix: Notfall-Anleitung
+
+Ziel: Ein Fehler auf prod wird behoben, ohne die Version mitzuziehen, die gerade auf staging in der Abnahme ist. Der Hotfix geht von der Version aus, die auf prod läuft, nicht von `main`.
+
+1. **Branch von der prod-Version abzweigen**, nicht von `main`: `git switch -c hotfix/X.Y.Z+1 vX.Y.Z` (Tag der Version, die auf prod läuft).
+2. **Zuerst ein Test, der den Fehler zeigt** (rot, eigener Commit), danach die Korrektur (grün). `./gradlew test` lokal.
+3. **`CHANGELOG.md`**: Eintrag für die Hotfix-Version, nur die Korrektur.
+4. **Branch pushen und Tag auf dem Hotfix-Branch setzen** (`vX.Y.Z+1`). `release.yml` erlaubt Tags auf `hotfix/*` und markiert das Release nicht als "Latest" (`--latest=false`). Danach läuft das Deployment auf staging mit Smoke-Tests und `environmentTest`.
+5. **Kurze Prüfung auf staging.** Dabei wird die Version überschrieben, die gerade in der Abnahme war. Sie muss danach wieder eingespielt werden (Schritt 8).
+6. **Hotfix-Protokoll** `docs/abnahme/X.Y.Z+1.md` mit `Freigabeentscheid: freigegeben` per Pull Request nach `main` bringen. Das Skript liest das Protokoll von `origin/main`. Die volle Abnahme entfällt (Gate G5.1) und wird innerhalb eines Arbeitstags nachgeholt.
+7. **Promote** mit der Hotfix-Version starten und in der Umgebung `prod` freigeben.
+8. **Aufräumen:** Das Release, das auf staging war, mit `Deploy` (staging) wieder einspielen. Den Hotfix-Branch per Pull Request nach `main` mergen, damit der Fix im nächsten Release enthalten ist.
+
+Stand: Der Ablauf ist beschrieben. Der Nachweis (Hotfix 1.8.2) folgt im Abschnitt "Nachweise Promotion (324-3)".
 
 ## Änderungen zwischen Releases erkennen
 
@@ -293,6 +344,18 @@ Die Läufe stehen im Actions-Tab des Repositories (https://github.com/kjn09/450-
 | Abgelaufene Credentials | `Deploy` #3 | `AWS_SESSION_TOKEN` absichtlich ungültig gesetzt. Der Schritt `Check AWS credentials` schlug fehl (`The security token included in the request is invalid`) mit der Meldung zum Vorgehen, alle weiteren Schritte wurden übersprungen. Nach dem Ersetzen der Secrets und "Re-run" lief derselbe Lauf grün (40 s).. Belege: [Lauf rot](img/15-credentials-abgelaufen-rot.png), [Re-run grün](img/16-credentials-erneuert-gruen.png) |
 
 **Erkenntnis aus dem kaputten Release:** Eine Versionsprüfung allein reicht nicht. Sie war grün, obwohl sich das Jar nicht starten liess. Erst der Smoke-Test auf der Instanz hat den Fehler erkannt. Die Zeit bis wieder eine funktionierende Version läuft, betrug mit manuellem Rollback unter einer Minute (Workflow-Laufzeit), zuzüglich der Zeit, bis der Fehler bemerkt und der Rollback gestartet wird.
+
+## Nachweise Promotion (324-3)
+
+Die Läufe stehen im Actions-Tab (https://github.com/kjn09/450-tictactest-mvk/actions), am 14.12.2026 durchgeführt.
+
+| Fall | Lauf | Beobachtung |
+|---|---|---|
+| 1 Normale Promotion 1.7.0 | `Release` #10, `Promote` #1 | Release 1.7.0 wurde auf staging deployt (Smoke und `environmentTest` grün), Abnahme in 2 min 26 s, Protokoll `docs/abnahme/1.7.0.md` auf `main`. `Promote` #1: Job `gates` grün (26 s), `prod / deploy` wartete auf die Freigabe, nach der Freigabe grün (42 s), `environmentTest` auf prod: TZ-U01, U02, U04, U05, U06, U07 bestanden, TZ-U03 übersprungen (gilt nur für staging). Belege: [Warten auf Freigabe](img/23-promote-1.7.0-wartet-auf-freigabe.png), [prod-Deployment mit Tests](img/24-promote-1.7.0-prod-deploy-environmenttest.png), [prod im Browser](img/25-prod-1.7.0.png), Prüfsumme in `docs/nachweise/checksum-1.7.0.txt` (identisch auf staging und prod). |
+| 2 Abgelehnter Release | folgt | |
+| 3 Gate schlägt fehl | folgt | |
+| 4 Hotfix | folgt | |
+| 5 Rollback auf prod | folgt | |
 
 ## Reflexion und Promotion-Strategie
 

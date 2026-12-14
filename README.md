@@ -6,13 +6,17 @@ TicTacTest ist ein TicTacToe-Spiel in Java (Build mit Gradle). Es läuft auf der
 
 Das Spiel läuft als Web-Konsole im Browser:
 
-- Web-App: http://34.234.245.203/
-- Nur die Konsole: http://34.234.245.203:8080/
-- Laufende Version: http://34.234.245.203:8080/version.txt
+| Umgebung | Web-App | Laufende Version |
+|---|---|---|
+| **staging** (Abnahme und Tests) | http://52.55.55.23/ | http://52.55.55.23:8080/version.txt |
+| **prod** (Produktion) | http://13.216.178.125/ | http://13.216.178.125:8080/version.txt |
+
+Staging zeigt oben einen roten Hinweis "STAGING" und im Footer "Umgebung: staging", prod zeigt im Footer "Umgebung: prod". Nur die Konsole ohne Seite liegt auf Port 8080 der jeweiligen Adresse.
 
 Hinweise:
 - Die App läuft auf einer EC2-Instanz im AWS Learner Lab und ist nur erreichbar, solange das Lab läuft.
-- Die Adresse ist eine Elastic IP. Sie bleibt bei einem Neustart gleich, ändert sich aber, wenn die Infrastruktur mit `tofu destroy` entfernt und neu erstellt wird. Dann muss dieser Link angepasst werden.
+- Die Adressen sind Elastic IPs. Sie bleiben bei einem Neustart und beim Ersetzen der Instanz gleich, ändern sich aber, wenn die Infrastruktur mit `tofu destroy` entfernt und neu erstellt wird. Dann müssen diese Links angepasst werden.
+- Auf prod gelangt nur ein Release, das auf staging abgenommen und im GitHub Environment `prod` freigegeben wurde (siehe `docs/deployment.md`).
 
 ## Lokal spielen
 
@@ -40,5 +44,9 @@ Unter Windows PowerShell muss der Parameter in Anführungszeichen stehen.
 | `RELEASE.md` | Wie aus einem Tag ein Release (JAR und Frontend-Archiv) entsteht |
 | `CHANGELOG.md` | Änderungen pro Version |
 | `docs/webkonsole.md` | Web-Konsole mit ttyd, Versionsabfrage, Frontend |
-| `docs/deployment.md` | Infrastruktur, Deployment, Robustheits-Experimente |
+| `docs/deployment.md` | Infrastruktur, Deployment, Pipeline mit Promotion nach prod, Hotfix, Robustheits-Experimente |
+| `docs/environments.md` | Umgebungskonzept (dev, staging, prod), Matrix, Szenarien, Umsetzung |
+| `TESTKONZEPT.md` | Testkonzept, Quality Gates, Abnahme-Testsuite, Umgebungstests |
+| `docs/abnahme/` | Abnahmeprotokolle pro Version |
+| `docs/nachweise/` | Belege (Checksumme, Verstoss-Nachweis) |
 | `infra/README.md` | OpenTofu-Konfiguration der Infrastruktur |
