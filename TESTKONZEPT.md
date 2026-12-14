@@ -233,10 +233,10 @@ Diese Fehler finden die Unit- und E2E-Tests in der CI nicht:
 | TZ-12 | Nach dem Deployment läuft die richtige Version, und das Jar lässt sich starten (Smoke-Test). | abgedeckt (Schritte `Verify backend version`, `Verify frontend version`, `Smoke test jar on instance` im Workflow `Deploy`) |
 | TZ-13 | Die Umgebung erfüllt die Anforderungen aus der Umgebungsmatrix (Ports, Java-Version, ttyd-Version, erreichbare Adressen, Isolation von staging und prod). | abgedeckt: `environmentTest` mit TZ-U01 bis TZ-U07 (Abschnitt 17), läuft auf staging und prod |
 | TZ-14 | Ein Release gelangt nur nach prod, wenn die Gates auf staging erfüllt sind und eine freigabeberechtigte Person zugestimmt hat. | abgedeckt: `promote.yml` und Environment `prod`, Nachweis Release 1.7.0 (`docs/deployment.md`) |
-| TZ-15 | Eine frühere Version lässt sich zurückspielen, und der Betrieb läuft danach wieder (Rollback). | abgedeckt für die bestehende Umgebung (Nachweis in `docs/deployment.md`), für prod geplant (324-3) |
+| TZ-15 | Eine frühere Version lässt sich zurückspielen, und der Betrieb läuft danach wieder (Rollback). | abgedeckt: auf staging (Nachweis in `docs/deployment.md`) und auf prod (Rollback 1.8.1 → 1.7.0, `Deploy` #8) |
 | TZ-16 | Die Applikation lässt sich von den Nutzenden bedienen und erfüllt ihren Zweck (Validierung und Abnahme). | geplant, manuell (Abschnitt 13) |
 | TZ-17 | Prod erträgt die geforderte Zahl gleichzeitiger Partien (Kapazität). | nur konzeptionell (Abschnitt 15) |
-| TZ-18 | Ein abgelehnter Release gelangt nicht nach prod, auch nicht über ein manuelles Re-Deployment. | geplant (Auftrag 324-3) |
+| TZ-18 | Ein abgelehnter Release gelangt nicht nach prod, auch nicht über ein manuelles Re-Deployment. | abgedeckt: `Promote` #2 und `Deploy` #7 mit Version 1.8.0 scheiterten im Gate, auch nach erteilter Freigabe (`docs/deployment.md`, Fall 2) |
 
 ## 12. Quality Gates
 
