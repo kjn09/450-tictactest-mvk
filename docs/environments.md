@@ -316,8 +316,8 @@ Die Bedingungen für jede Promotion (Quality Gates), die Fehlerklassifikation, d
 | Umgebungskonzept, Matrix, Szenarien | 324-1 | dieses Dokument |
 | Testkonzept mit Gates | 450-1 | `TESTKONZEPT.md` ab 0.3 |
 | staging und prod mit OpenTofu, GitHub Environments | 324-2 | umgesetzt, siehe Abschnitt 7 (optionaler Teil 5 nicht umgesetzt) |
-| Promotion, Schutz von prod, Hotfix-Weg in der Pipeline | 324-3 | offen |
-| Umgebungsprüfung und Abnahmeprotokoll | 450-2 | offen |
+| Promotion, Schutz von prod, Hotfix-Weg in der Pipeline | 324-3 | Pipeline umgesetzt (`promote.yml`, `deploy.yml`, `release.yml`), Nachweise in `docs/deployment.md` |
+| Umgebungsprüfung und Abnahmeprotokoll | 450-2 | umgesetzt (`environmentTest`, `docs/abnahme/`, `TESTKONZEPT.md` Abschnitte 16 und 17) |
 
 ## 7. Umsetzung mit OpenTofu (324-2)
 

@@ -182,3 +182,27 @@ Wie ein Release auf den Server kommt, steht in `docs/deployment.md`.
 | `.github/workflows/release.yml` | Release-Workflow, startet nur bei Tags `v*`, erstellt JAR und Frontend-Zip |
 | `frontend/` | Statisches Frontend (HTML, CSS, JavaScript), wird als Zip ins Release gepackt |
 | `.github/workflows/test.yml` | Tests, Coverage und Mutation Tests bei jedem Push |
+
+## Nach dem Release: Promotion nach prod
+
+Ein Tag `vX.Y.Z` deployt das Release automatisch nur auf **staging**. Nach prod kommt es so:
+
+1. Auf staging abnehmen und das Protokoll `docs/abnahme/X.Y.Z.md` (mit `Freigabeentscheid: freigegeben`) per Pull Request nach `main` bringen.
+2. Im Actions-Tab den Workflow **Promote** starten (Branch `main`, Version `X.Y.Z`).
+3. Wenn der Job `gates` grün ist und `prod / deploy` wartet, im Environment `prod` freigeben ("Review deployments").
+
+Die Pipeline stoppt, wenn das Protokoll fehlt, `abgelehnt` ist oder älter als 5 Tage ist.
+
+## Hotfix
+
+Ein Hotfix behebt einen Fehler auf prod, ohne die Version auf staging mitzuziehen. Der Branch geht von der Version aus, die auf prod läuft:
+
+```powershell
+git switch -c hotfix/X.Y.Z vA.B.C        # vA.B.C = Tag der Version auf prod
+# Test (rot), Korrektur (grün), CHANGELOG-Eintrag, committen
+git push -u origin hotfix/X.Y.Z
+git tag -a vX.Y.Z -m "Hotfix vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+`release.yml` akzeptiert Tags auf `hotfix/*` (sonst nur auf `main`) und markiert das Release nicht als "Latest". Danach: auf staging prüfen, Hotfix-Protokoll nach `main`, **Promote**, danach staging wieder auf die Version in der Abnahme bringen und den Hotfix-Branch nach `main` mergen. Die ganze Anleitung steht in `docs/deployment.md` (Abschnitt "Hotfix: Notfall-Anleitung").

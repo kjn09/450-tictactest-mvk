@@ -1,0 +1,11 @@
+Nachweis Case 1: gleiches Artefakt auf staging und prod (Release 1.7.0)
+Datum: 2026-12-14, ca. 20:36
+Befehl: aws ssm send-command (AWS-RunShellScript) "sha256sum /opt/tictactest/current.jar"
+
+== i-0d12513830ea0217c   (staging, 52.55.55.23)
+2523e61dbd4d4b34a401fb379d09e3819e664876acab41dc0b45ef90f60e461d  /opt/tictactest/current.jar
+
+== i-03ef9d8173568dcd2   (prod, 13.216.178.125)
+2523e61dbd4d4b34a401fb379d09e3819e664876acab41dc0b45ef90f60e461d  /opt/tictactest/current.jar
+
+Ergebnis: Beide Hashes sind identisch. Auf prod laeuft exakt das Artefakt, das auf staging abgenommen wurde.
