@@ -1,0 +1,18 @@
+Nachweis: Regressionstest zu F-06 ist rot, bevor der Fehler behoben wird (Test zuerst)
+Datum: 2026-12-14, ca. 21:06
+Stand: Branch fix-1.8.1, Frontend noch mit dem Text "1 bis 9" aus Release 1.8.0
+Befehl: .\gradlew.bat test
+
+> Task :test
+
+FrontendTextTest > introductionNamesTheFieldsZeroToEight() FAILED
+    java.lang.AssertionError at FrontendTextTest.java:23
+
+FrontendTextTest > introductionDoesNotNumberTheFieldsOneToNine() FAILED
+    java.lang.AssertionError at FrontendTextTest.java:28
+
+43 tests completed, 2 failed
+BUILD FAILED in 8s
+
+Ergebnis: Der neue Test erkennt den Fehler F-06, den die bisherigen 41 Tests nicht gefunden haben.
+Erst danach folgt die Korrektur (Release 1.8.1).

@@ -129,3 +129,14 @@
 
 ### Fixed
 - Keine
+
+## 1.8.1 - 2026-12-14
+
+### Added
+- Regressionstest `FrontendTextTest`: prüft, dass der Einleitungstext der Seite die Felder 0 bis 8 nennt
+
+### Changed
+- Keine
+
+### Fixed
+- Der Einleitungstext nennt wieder die Felder 0 bis 8 (Version 1.8.0 nannte 1 bis 9 und wurde bei der Abnahme abgelehnt, F-06)
