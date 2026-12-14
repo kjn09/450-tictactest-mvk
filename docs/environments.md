@@ -354,7 +354,7 @@ Vorgehen:
 | Ressource | Folge | Grund |
 |---|---|---|
 | Schlüsselpaar, Security Group | unverändert (nur Tag-Änderung) | staging behält die bisherigen Namen `tictactest-key` und `tictactest-ssh`, damit nichts neu erstellt wird. Der Name ist bei beiden Ressourcen ein Merkmal, das beim Ändern zum Neuaufbau führt. |
-| Elastic IP | geändert (Tags, Zuordnung zur neuen Instanz) | die URL bleibt gleich (`34.234.245.203`) |
+| Elastic IP | geändert (Tags, Zuordnung zur neuen Instanz) | die URL blieb gleich (`34.234.245.203`). Stand 14.12.2026: staging läuft nach späteren Neuerstellungen auf `52.55.55.23`, prod auf `13.216.178.125`. |
 | Instanz | **ersetzt** | Die Umgebung heisst jetzt `staging`. Der Wert gelangt als `TICTACTEST_ENV` ins `user_data`, und die Instanz wird bei einer Änderung von `user_data` ersetzt (`user_data_replace_on_change`). |
 
 Die Neuerstellung der Instanz nehme ich bei staging in Kauf, weil staging keine Daten hat und ein Deployment die Version in einer Minute zurückbringt. Sie hat eine neue Instanz-ID (`i-0bd1bb2c47b8e9ff0`). Die Adresse blieb gleich. Danach musste ich die Version neu deployen (Workflow `Deploy`, Version 1.6.1).
