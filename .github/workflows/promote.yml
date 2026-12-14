@@ -1,0 +1,88 @@
+name: Promote
+
+# Befoerdert einen Release von staging nach prod. Von Hand gestartet (workflow_dispatch).
+# Job gates: prueft die Gates fuer den Uebergang staging -> prod.
+# Job prod:  deployt dieselben Artefakte nach prod. Das Environment prod verlangt die Freigabe (Required Reviewer).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, die auf staging abgenommen wurde (z. B. 1.7.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    env:
+      INPUT_VERSION: ${{ inputs.version }}
+      VERSION_URL: ${{ vars.VERSION_URL }}
+      FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+      TARGET_ENV: staging
+      TARGET_FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Gate Abnahmeprotokoll (vorhanden, freigegeben, nicht abgelehnt, nicht zu alt)
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          bash scripts/check-approval.sh "$VERSION" detect
+
+      - name: Gate staging laeuft mit genau diesem Release
+        run: |
+          set -euo pipefail
+          VERSION="${INPUT_VERSION#v}"
+          RUN_BACKEND=$(curl -fsS --max-time 10 "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
+          RUN_FRONTEND=$(curl -fsS --max-time 10 "$FRONTEND_URL/frontend-version.txt?t=$(date +%s)" 2>/dev/null | tr -d '[:space:]' || true)
+          echo "staging: Backend '$RUN_BACKEND', Frontend '$RUN_FRONTEND', zu befoerdern '$VERSION'"
+          RESULT=$(bash scripts/detect-changes.sh "$VERSION" detect "$RUN_BACKEND" "$RUN_FRONTEND")
+          echo "$RESULT"
+          if grep -q 'true' <<<"$RESULT"; then
+            echo "::error::staging laeuft nicht mit dem Stand von Version $VERSION. Erst auf staging deployen und abnehmen."
+            exit 1
+          fi
+
+      - name: Gate Smoke tests auf staging
+        run: bash scripts/smoke-http.sh "$FRONTEND_URL" "$VERSION_URL" "" ""
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Gate Umgebungspruefungen auf staging
+        run: ./gradlew environmentTest
+
+      - name: Upload environment test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: environment-test-report-staging-gate-${{ inputs.version }}
+          path: |
+            build/reports/tests/environmentTest
+            build/test-results/environmentTest
+          if-no-files-found: warn
+
+  prod:
+    needs: gates
+    uses: ./.github/workflows/deploy.yml
+    with:
+      version: ${{ inputs.version }}
+      environment: prod
+      mode: detect
+    secrets: inherit

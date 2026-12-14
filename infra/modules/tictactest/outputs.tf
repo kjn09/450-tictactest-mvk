@@ -23,3 +23,8 @@ output "version_url" {
 output "frontend_url" {
   value = "http://${aws_eip.tictactest.public_ip}/"
 }
+
+output "security_group_id" {
+  description = "ID der Security Group (fuer den Nachweis der Umgebungspruefung)"
+  value       = aws_security_group.ssh.id
+}

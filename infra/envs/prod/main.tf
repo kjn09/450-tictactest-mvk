@@ -31,5 +31,6 @@ module "tictactest" {
   eip_name            = "tictactest-prod-eip"
   instance_type       = var.instance_type
   public_key_path     = var.public_key_path
-  ssh_allowed_cidr    = var.ssh_allowed_cidr
+  # Auf prod gibt es keinen SSH-Zugang von aussen (Umgebungsmatrix). Der Wert ist absichtlich fest.
+  ssh_allowed_cidr    = null
 }

@@ -21,3 +21,7 @@ output "version_url" {
 output "frontend_url" {
   value = module.tictactest.frontend_url
 }
+
+output "security_group_id" {
+  value = module.tictactest.security_group_id
+}

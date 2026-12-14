@@ -106,3 +106,15 @@
 
 ### Fixed
 - `Main-Class` im Jar zeigt wieder auf `TicTacToeMain`. Version 1.6.0 liess sich nicht starten (absichtlicher Testfall) und wurde nicht produktiv eingesetzt, die Pipeline hat sie beim Smoke-Test abgelehnt.
+
+## 1.7.0 - 2026-12-14
+
+### Added
+- Umgebungsprüfungen (`./gradlew environmentTest`): prüfen von aussen, ob staging und prod so konfiguriert sind, wie es die Umgebungsmatrix verlangt (Backend der eigenen Umgebung, STAGING-Hinweis nur auf staging, kein SSH und keine Serverversion auf prod)
+- Das Frontend zeigt die Umgebung im Footer und auf staging einen roten Hinweis "STAGING". Die Werte kommen aus `config.js` der Umgebung, nicht aus dem Artefakt.
+
+### Changed
+- Die Pipeline deployt pro Umgebung nur, was sich gegenüber der dort laufenden Version geändert hat. Prod erhält dieselben Artefakte wie staging nach Gates und Freigabe.
+
+### Fixed
+- Keine

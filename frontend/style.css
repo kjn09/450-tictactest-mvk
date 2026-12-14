@@ -3,3 +3,5 @@ iframe { width: 100%; height: 500px; border: 1px solid #888; border-radius: 4px;
 footer { margin-top: 1rem; color: #555; font-size: 0.9rem; }
 
 h1 { color: #d97706; }
+
+#env-banner { background: #b91c1c; color: #fff; text-align: center; font-weight: bold; letter-spacing: 0.2em; padding: 0.3rem; margin: -1rem -1rem 1rem -1rem; }
