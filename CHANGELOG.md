@@ -118,3 +118,14 @@
 
 ### Fixed
 - Keine
+
+## 1.8.0 - 2026-12-14
+
+### Added
+- Keine
+
+### Changed
+- Einleitungstext der Seite überarbeitet: Er beschreibt das Spielfeld jetzt als neun nummerierte Felder
+
+### Fixed
+- Keine
