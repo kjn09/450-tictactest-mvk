@@ -1,4 +1,36 @@
-# OpenTofu: erste EC2-Instanz für TicTacTest
+# OpenTofu: Infrastruktur für TicTacTest
+
+## Aktueller Aufbau (ab Auftrag 324-2)
+
+Die Infrastruktur besteht aus einem Modul und je einem Ordner pro Umgebung. Die Umgebungen haben eigenen State und eigene Variablen, sie teilen sich nur den Code des Moduls.
+
+| Pfad | Inhalt |
+|---|---|
+| `infra/modules/tictactest/` | Schlüsselpaar, Security Group (SSH nur, wenn `ssh_allowed_cidr` gesetzt ist), EC2-Instanz (`user_data_replace_on_change`), Elastic IP, Outputs (`instance_id`, `security_group_id`, IP). Das `user_data` richtet nginx, ttyd und Java ein und schreibt `config.js` mit Umgebung und Banner. |
+| `infra/envs/staging/` | staging: behält die Namen `tictactest-key` und `tictactest-ssh` (per `moved`-Blöcke aus der ersten Konfiguration übernommen), SSH nur von der eigenen IP (`ssh_allowed_cidr` aus `terraform.tfvars`), STAGING-Banner |
+| `infra/envs/prod/` | prod: Namen mit Präfix `tictactest-prod-`, kein SSH (`ssh_allowed_cidr = null` fest im Code, keine Variable dafür), keine Serverversion im Header (`server_tokens off`) |
+
+Beide Umgebungen setzen per `default_tags` die Tags `Environment` und `Project`.
+
+**Befehle** (jeweils pro Umgebung):
+
+```powershell
+tofu -chdir=infra/envs/staging init
+tofu -chdir=infra/envs/staging plan
+tofu -chdir=infra/envs/staging apply
+tofu -chdir=infra/envs/staging output
+```
+
+Für prod dasselbe mit `infra/envs/prod`. `terraform.tfvars` von staging enthält die eigene IP (siehe `terraform.tfvars.example`). Nach einem `apply`, das die Instanz ersetzt, müssen die GitHub-Environment-Variablen `INSTANCE_ID` (und bei neuer Adresse `VERSION_URL` und `FRONTEND_URL`) angepasst werden. Das Skript `infra/update-github-env.sh` ist dafür gedacht, wurde aber nicht getestet (die GitHub-CLI `gh` ist auf meinem Rechner nicht installiert). Ich habe die Variablen deshalb im GitHub-Menü gesetzt.
+
+**Nicht in Git:** `terraform.tfvars`, `*.tfstate`, `.terraform/` und alle Zugangsdaten. Das Deployment der Applikation läuft nicht über OpenTofu, sondern über die Pipeline (`docs/deployment.md`). Die Umgebungen und die Herleitung stehen in `docs/environments.md` (Abschnitt 7).
+
+Der Rest dieser Datei ist die ursprüngliche Beschreibung der ersten Konfiguration (Auftrag 1, eine einzelne Instanz im Ordner `infra/`). Sie bleibt als Herleitung erhalten. Die Ordnerangaben unten gelten seit 324-2 nicht mehr wörtlich.
+
+---
+
+## Ursprüngliche Beschreibung (Auftrag 1)
+
 
 ## Ziel
 
