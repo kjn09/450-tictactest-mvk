@@ -118,3 +118,14 @@
 
 ### Fixed
 - Keine
+
+## 1.7.1 - 2026-12-14
+
+### Added
+- Keine
+
+### Changed
+- Keine
+
+### Fixed
+- Hotfix: Der Prompt im Spiel enthielt den Tippfehler "where to to put" und lautet jetzt "where to put the next ..." (F-05)
